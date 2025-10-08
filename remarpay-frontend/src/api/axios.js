@@ -7,21 +7,30 @@ const api = axios.create({
   headers: {
     "Content-Type": "application/json",
   },
+  // Helps with browser caching (especially GET requests)
+  timeout: 10000, // fail early on network errors
+  transitional: { silentJSONParsing: true },
 });
 
-// Request Interceptor → Attach token to every request
+// Request Interceptor: Attach token to every request
 api.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem("access");
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
+
+    // Disable caching for POST/PUT/DELETE but allow GET caching
+    if (["post", "put", "delete"].includes(config.method)) {
+      config.headers["Cache-Control"] = "no-store";
+    }
+
     return config;
   },
   (error) => Promise.reject(error)
 );
 
-// Response Interceptor → Handle token expiration
+// Response Interceptor: Handle token expiration
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
