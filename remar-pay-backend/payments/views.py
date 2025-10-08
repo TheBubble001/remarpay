@@ -1,10 +1,11 @@
 from datetime import datetime
 from django.db.models import Q
 from django.utils import timezone
-from rest_framework import generics, permissions
+from rest_framework import generics, status, permissions
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
+from django.shortcuts import get_object_or_404
 
 from payments.models import PaymentRequest
 from payments.serializers import (
@@ -203,3 +204,72 @@ class CashierTransactionHistoryView(generics.ListAPIView):
                 pass
 
         return qs.order_by('-created_at')
+
+class SharedReceiptView(APIView):
+    """
+    Shared receipt endpoint for cashiers, agents, managers and tech-admin.
+    URL: /api/payments/receipt/<pk>/
+    Permission rules:
+      - tech-admin & manager: can view any receipt
+      - cashier: can view receipts they created
+      - agent: can view receipts for their assigned_country OR receipts they themselves handled
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+        payment = get_object_or_404(PaymentRequest, pk=pk)
+        user = request.user
+
+        # Authorization logic
+        allowed = False
+
+        # Super roles: full access
+        if getattr(user, "role", None) in ("tech-admin", "manager"):
+            allowed = True
+
+        # Cashier: owner of the request
+        elif getattr(user, "role", None) == "cashier":
+            if payment.cashier_id == user.id:
+                allowed = True
+
+        # Agent: either assigned to the country OR is the payment_agent
+        elif getattr(user, "role", None) == "agent":
+            # user.assigned_country should be set for agents
+            if getattr(user, "assigned_country", None) == payment.country:
+                allowed = True
+            if payment.payment_agent_id == user.id:
+                allowed = True
+
+        # Deny otherwise
+        if not allowed:
+            return Response({"detail": "You are not authorized to view this receipt."},
+                            status=status.HTTP_403_FORBIDDEN)
+
+        # Build response (same structure your frontend expects)
+        data = {
+            "id": payment.id,
+            "country": payment.country,
+            "depositor_name": payment.depositor_name,
+            "depositor_phone": payment.depositor_phone,
+            "deposit_amount_dinar": float(payment.deposit_amount_dinar),
+            "net_amount_dinar": float(payment.net_amount_dinar),
+            "converted_amount": float(payment.converted_amount),
+            "conversion_rate": float(payment.conversion_rate),
+            "fee_applied": payment.fee_applied,
+            "receiver": {
+                "name": payment.receiver_name,
+                "phone": payment.receiver_phone,
+                "nita_office": payment.nita_office,
+            },
+            "bank_details": {
+                "bank_name": payment.receiver_bank_name,
+                "account_number": payment.receiver_account_number,
+                "account_name": payment.receiver_account_name,
+            },
+            "cashier_name": payment.cashier.name if payment.cashier else None,
+            "payment_agent_name": payment.payment_agent.name if payment.payment_agent else None,
+            # Send ISO string; frontend will format for display.
+            "created_at": payment.created_at.isoformat(),
+        }
+
+        return Response(data, status=status.HTTP_200_OK)
