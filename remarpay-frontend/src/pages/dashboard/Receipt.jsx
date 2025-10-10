@@ -11,18 +11,20 @@ export default function Receipt() {
   const receiptRef = useRef(null);
 
   // Fetch receipt data using React Query (with caching)
-  const { data: receipt, isLoading, isError } = useQuery({
+  const {
+    data: receipt,
+    isLoading,
+    isError,
+    error,
+  } = useQuery({
     queryKey: ["receipt", id],
     queryFn: async () => {
-
-      // Temporary debug
-      console.log("Fetching receipt from:", `/payments/receipt/shared/${id}/`);
-
-      const res = await api.get(`/payments/receipt/shared/${id}/`);
-      return res.data;
+      const { data } = await api.get(`/payments/receipt/shared/${id}/`);
+      return data;
     },
-    staleTime: 5 * 60 * 1000, // cache for 5 mins
-    retry: false,
+    staleTime: 1000 * 60 * 5, // 5 minutes fresh
+    cacheTime: 1000 * 60 * 30, // 30 minutes before garbage collection
+    refetchOnWindowFocus: true, // silent background refresh
   });
 
   // Download as PNG
