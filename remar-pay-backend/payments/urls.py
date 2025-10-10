@@ -22,7 +22,7 @@ urlpatterns = [
     path('agent/confirm/<int:pk>/', ConfirmPaymentView.as_view(), name='confirm-payment'),
 
     # Shared receipt for all roles
-    path('receipt/<int:pk>/', SharedReceiptView.as_view(), name='shared-receipt'),
+    path('receipt/shared/<int:pk>/', SharedReceiptView.as_view(), name='shared-receipt'),
 
     # Shared utilities
     path('search/', PaymentRequestSearchView.as_view(), name='payment_search'),

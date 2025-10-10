@@ -1,193 +1,155 @@
-// src/pages/Receipt.jsx
-import React, { useRef } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams } from "react-router-dom";
+import { useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
-import api from "../../api/axios";
-import { toPng } from "html-to-image";
 import logo from "../../assets/logo.jpg";
-
-/**
- * Shared receipt page (works for cashiers, agents, managers, tech-admin).
- * Uses React Query for caching. Fetches from:
- *   GET /api/payments/receipt/:id/
- */
-
-function fetchReceipt(id) {
-  return api.get(`/payments/receipt/${id}/`).then((res) => res.data);
-}
+import { toPng } from "html-to-image";
+import api from "../../api/axios";
+import { toast } from "react-toastify";
 
 export default function Receipt() {
   const { id } = useParams();
-  const navigate = useNavigate();
   const receiptRef = useRef(null);
 
-  const {
-    data: receipt,
-    isLoading,
-    isError,
-    error,
-    refetch,
-  } = useQuery(["receipt", id], () => fetchReceipt(id), {
-    enabled: !!id,
-    staleTime: 1000 * 60 * 5, // 5 minutes
-    cacheTime: 1000 * 60 * 30, // 30 minutes
-    retry: 1,
+  // Fetch receipt data using React Query (with caching)
+  const { data: receipt, isLoading, isError } = useQuery({
+    queryKey: ["receipt", id],
+    queryFn: async () => {
+
+      // Temporary debug
+      console.log("Fetching receipt from:", `/payments/receipt/shared/${id}/`);
+
+      const res = await api.get(`/payments/receipt/shared/${id}/`);
+      return res.data;
+    },
+    staleTime: 5 * 60 * 1000, // cache for 5 mins
+    retry: false,
   });
 
+  // Download as PNG
   const handleDownload = async () => {
     if (!receiptRef.current) return;
-    try {
-      const dataUrl = await toPng(receiptRef.current);
-      const link = document.createElement("a");
-      link.download = `remarpay-receipt-${id}.png`;
-      link.href = dataUrl;
-      link.click();
-    } catch (err) {
-      console.error("Download failed:", err);
-      alert("Download failed. Try refresh and try again.");
-    }
+    const dataUrl = await toPng(receiptRef.current);
+    const link = document.createElement("a");
+    link.download = `remarpay-receipt-${id}.png`;
+    link.href = dataUrl;
+    link.click();
   };
 
-  const handleShare = async () => {
-    if (!receiptRef.current) return;
+  // Share via WhatsApp (using native API)
+  const handleShareWhatsApp = async () => {
     try {
       const dataUrl = await toPng(receiptRef.current);
-      const res = await fetch(dataUrl);
-      const blob = await res.blob();
+      const response = await fetch(dataUrl);
+      const blob = await response.blob();
       const file = new File([blob], `remarpay-receipt-${id}.png`, { type: blob.type });
 
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         await navigator.share({
           title: "RemarPay Receipt",
-          text: "Receipt from RemarPay",
+          text: "Here’s the receipt from RemarPay",
           files: [file],
         });
       } else {
-        alert("Sharing not supported on this device — please download instead.");
+        toast.warn("Sharing not supported on this device. Please download instead.");
       }
-    } catch (err) {
-      console.error("Share failed:", err);
-      alert("Share failed. Try downloading instead.");
+    } catch (error) {
+      toast.error("Failed to share receipt.");
     }
   };
 
-  if (isLoading) {
-    return <div className="text-center py-8">Loading receipt…</div>;
-  }
+  // Loading + Error states
+  if (isLoading) return <div className="text-center py-10">Loading receipt...</div>;
+  if (isError || !receipt)
+    return <div className="text-center py-10 text-red-500">Receipt not found.</div>;
 
-  if (isError) {
-    // Distinguish 403 from other errors
-    const status = error?.response?.status;
-    return (
-      <div className="max-w-lg mx-auto p-6">
-        <div className="mb-4 text-red-600 font-semibold">
-          {status === 403 ? "You are not authorized to view this receipt." : "Failed to load receipt."}
-        </div>
-        <div className="flex gap-2">
-          <button onClick={() => refetch()} className="px-4 py-2 rounded bg-indigo-600 text-white">Retry</button>
-          <button onClick={() => navigate(-1)} className="px-4 py-2 rounded border">Go back</button>
-        </div>
-      </div>
-    );
-  }
-
-  // Safe destructuring (guard if backend response shape is unexpected)
   const {
     country,
     depositor_name,
     depositor_phone,
     deposit_amount_dinar,
-    net_amount_dinar,
     converted_amount,
     conversion_rate,
     fee_applied,
-    receiver = {},
-    bank_details = {},
-    cashier_name,
-    payment_agent_name,
+    receiver_name,
+    receiver_phone,
+    receiver_account_name,
+    receiver_account_number,
+    receiver_bank_name,
+    nita_office,
+    cashier,
     created_at,
-  } = receipt || {};
-
-  // Format date (Nice readable)
-  const formattedDate = created_at
-    ? new Date(created_at).toLocaleString("en-GB", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-        hour12: true,
-      })
-    : "—";
+  } = receipt;
 
   return (
-    <div className="max-w-md mx-auto mt-6 space-y-4 p-4">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex gap-2">
-          <button onClick={() => navigate(-1)} className="px-3 py-2 rounded border">
-            ← Back
-          </button>
-          <button onClick={() => refetch()} className="px-3 py-2 rounded border">
-            Refresh
-          </button>
-        </div>
-
-        <div className="flex gap-2">
-          <button onClick={handleDownload} className="bg-[#014421] text-white px-3 py-2 rounded">Download</button>
-          <button onClick={handleShare} className="bg-[#D4AF37] text-black px-3 py-2 rounded">Share</button>
-        </div>
+    <div className="max-w-md mx-auto mt-6 space-y-4">
+      {/* Action Buttons */}
+      <div className="flex justify-center gap-4">
+        <button
+          onClick={handleDownload}
+          className="bg-[#033a44] hover:bg-green-950 text-[#e6be8a] border border-[#D4AF37] px-4 py-2 rounded text-sm"
+        >
+          Download
+        </button>
+        <button
+          onClick={handleShareWhatsApp}
+          className="bg-[#033a44] hover:bg-green-950 text-[#e6be8a] px-4 py-2 rounded text-sm"
+        >
+          Share
+        </button>
       </div>
 
+      {/* Receipt Card */}
       <div
         ref={receiptRef}
-        className="rounded-xl shadow-lg p-6 space-y-5 text-sm"
+        className="rounded-xl shadow-lg p-6 space-y-6 text-sm"
         style={{
-          backgroundColor: "#014421", // forest green
-          color: "#D4AF37", // gold text
-          fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial",
+          backgroundColor: "#041c05ff",
+          color: "#e6be8a",
+          fontFamily: "sans-serif",
         }}
-        aria-live="polite"
       >
         <div className="flex flex-col items-center text-center">
-          <img src={logo} alt="RemarPay logo" className="h-14 mb-2" />
-          <h1 className="text-lg font-bold text-white">Transaction Receipt</h1>
-          <p className="text-xs text-white/80">{formattedDate}</p>
+          <img src={logo} alt="RemarPay Logo" className="h-14 mb-2" />
+          <h1 className="text-xl font-bold text-white">Transaction Receipt</h1>
+          <p className="text-xs text-white opacity-80">{new Date(created_at).toLocaleString()}</p>
         </div>
 
-        <div className="border-t border-white/20 pt-3">
-          <h2 className="text-sm font-semibold text-white">Depositor</h2>
-          <p><span className="font-medium text-white/90">Name: </span><span className="text-white">{depositor_name || "—"}</span></p>
-          <p><span className="font-medium text-white/90">Phone: </span><span className="text-white">{depositor_phone || "—"}</span></p>
+        {/* Depositor */}
+        <div className="border-t border-white pt-4">
+          <h2 className="text-base font-semibold mb-1">Depositor</h2>
+          <p><strong>Name:</strong> {depositor_name}</p>
+          <p><strong>Phone:</strong> {depositor_phone}</p>
         </div>
 
-        <div className="border-t border-white/20 pt-3">
-          <h2 className="text-sm font-semibold text-white">Receiver</h2>
-          <p><span className="font-medium text-white/90">Name: </span><span className="text-white">{receiver?.name || bank_details?.account_name || "—"}</span></p>
-          <p><span className="font-medium text-white/90">Phone: </span><span className="text-white">{receiver?.phone || depositor_phone || "—"}</span></p>
-
+        {/* Receiver */}
+        <div className="border-t border-white pt-4">
+          <h2 className="text-base font-semibold mb-1">Receiver</h2>
+          <p><strong>Name:</strong> {receiver_name || receiver_account_name}</p>
+          <p><strong>Phone:</strong> {receiver_phone}</p>
           {country === "nigeria" ? (
             <>
-              <p><span className="font-medium text-white/90">Bank: </span><span className="text-white">{bank_details?.bank_name || "—"}</span></p>
-              <p><span className="font-medium text-white/90">Acct No: </span><span className="text-white">{bank_details?.account_number || "—"}</span></p>
+              <p><strong>Bank:</strong> {receiver_bank_name}</p>
+              <p><strong>Acct No:</strong> {receiver_account_number}</p>
             </>
           ) : (
-            <p><span className="font-medium text-white/90">NITA Office: </span><span className="text-white">{receiver?.nita_office || "—"}</span></p>
+            <p><strong>NITA Office:</strong> {nita_office}</p>
           )}
         </div>
 
-        <div className="border-t border-white/20 pt-3">
-          <h2 className="text-sm font-semibold text-white">Transaction</h2>
-          <p><span className="font-medium text-white/90">Country: </span><span className="text-white">{country?.toUpperCase() || "—"}</span></p>
-          <p><span className="font-medium text-white/90">Amount Sent: </span><span className="text-white">{Number(deposit_amount_dinar || 0).toLocaleString()} Dinar</span></p>
-          {fee_applied && (<p className="text-red-300"><span className="font-medium text-white/90">Fee: </span>5 Dinar</p>)}
-          <p><span className="font-medium text-white/90">Rate: </span><span className="text-white">{conversion_rate}</span></p>
-          <p><span className="font-medium text-white/90">Amount Received: </span><span className="text-white">{Number(converted_amount || 0).toLocaleString()} {country === "nigeria" ? "NGN" : "XAF"}</span></p>
+        {/* Transaction */}
+        <div className="border-t border-white pt-4">
+          <h2 className="text-base font-semibold mb-1">Transaction</h2>
+          <p><strong>Country:</strong> {country.toUpperCase()}</p>
+          <p><strong>Amount Sent:</strong> {deposit_amount_dinar} Dinar</p>
+          {fee_applied && <p className="text-red-300"><strong>Fee:</strong> 5 Dinar</p>}
+          <p><strong>Rate:</strong> {conversion_rate}</p>
+          <p><strong>Amount Received:</strong> {converted_amount.toLocaleString()} {country === "nigeria" ? "NGN" : "XAF"}</p>
         </div>
 
-        <div className="text-right text-xs mt-3 text-white/90">
-          <p><span className="font-medium">Cashier: </span>{cashier_name || "—"}</p>
-          {payment_agent_name && <p><span className="font-medium">Agent: </span>{payment_agent_name}</p>}
-          <p><span className="font-medium">Ref ID: </span>#{id}</p>
+        {/* Footer */}
+        <div className="text-right text-xs opacity-90 pt-6 text-white">
+          <p><strong>Cashier:</strong> {cashier}</p>
+          <p><strong>Ref ID:</strong> #{id}</p>
         </div>
       </div>
     </div>
