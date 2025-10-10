@@ -15,16 +15,15 @@ export default function Receipt() {
     data: receipt,
     isLoading,
     isError,
-    error,
   } = useQuery({
     queryKey: ["receipt", id],
     queryFn: async () => {
       const { data } = await api.get(`/payments/receipt/shared/${id}/`);
       return data;
     },
-    staleTime: 1000 * 60 * 5, // 5 minutes fresh
-    cacheTime: 1000 * 60 * 30, // 30 minutes before garbage collection
-    refetchOnWindowFocus: true, // silent background refresh
+    staleTime: 1000 * 60 * 5, // 5 min
+    cacheTime: 1000 * 60 * 30, // 30 min
+    refetchOnWindowFocus: true,
   });
 
   // Download as PNG
@@ -37,7 +36,7 @@ export default function Receipt() {
     link.click();
   };
 
-  // Share via WhatsApp (using native API)
+  // Share via WhatsApp
   const handleShareWhatsApp = async () => {
     try {
       const dataUrl = await toPng(receiptRef.current);
@@ -47,15 +46,19 @@ export default function Receipt() {
 
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         await navigator.share({
-          title: "RemarPay Receipt",
-          text: "Here’s the receipt from RemarPay",
           files: [file],
+          title: "RemarPay Receipt",
+          text: "Here is your transaction receipt from RemarPay",
         });
       } else {
-        toast.warn("Sharing not supported on this device. Please download instead.");
+        const url = `https://wa.me/?text=${encodeURIComponent(
+          "Here is your transaction receipt from RemarPay."
+        )}`;
+        window.open(url, "_blank");
       }
-    } catch (error) {
-      toast.error("Failed to share receipt.");
+      toast.success("Receipt shared via WhatsApp!");
+    } catch {
+      toast.error("Error sharing receipt");
     }
   };
 
@@ -64,23 +67,44 @@ export default function Receipt() {
   if (isError || !receipt)
     return <div className="text-center py-10 text-red-500">Receipt not found.</div>;
 
+  // Safely extract fields
   const {
-    country,
-    depositor_name,
-    depositor_phone,
-    deposit_amount_dinar,
-    converted_amount,
-    conversion_rate,
-    fee_applied,
-    receiver_name,
-    receiver_phone,
-    receiver_account_name,
-    receiver_account_number,
-    receiver_bank_name,
-    nita_office,
-    cashier,
-    created_at,
-  } = receipt;
+    country = "",
+    depositor_name = "",
+    depositor_phone = "",
+    deposit_amount_dinar = 0,
+    converted_amount = 0,
+    conversion_rate = "",
+    fee_applied = false,
+    receiver_name = "",
+    receiver_phone = "",
+    receiver_account_name = "",
+    receiver_account_number = "",
+    receiver_bank_name = "",
+    nita_office = "",
+    cashier_name = "",
+    created_at = "",
+  } = receipt || {};
+
+  // Format date cleanly
+  const formattedDate = created_at
+    ? new Date(created_at).toLocaleString(undefined, {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "";
+
+  // Compute receiver details with robust fallbacks
+  const receiverDisplay = {
+    name: receiver_name || receiver_account_name || "—",
+    phone: receiver_phone || depositor_phone || "—",
+    bank: receiver_bank_name || "—",
+    account_number: receiver_account_number || "—",
+    nita_office: nita_office || "—",
+  };
 
   return (
     <div className="max-w-md mx-auto mt-6 space-y-4">
@@ -110,47 +134,72 @@ export default function Receipt() {
           fontFamily: "sans-serif",
         }}
       >
+        {/* Header */}
         <div className="flex flex-col items-center text-center">
           <img src={logo} alt="RemarPay Logo" className="h-14 mb-2" />
           <h1 className="text-xl font-bold text-white">Transaction Receipt</h1>
-          <p className="text-xs text-white opacity-80">{new Date(created_at).toLocaleString()}</p>
+          <p className="text-xs text-white opacity-80">{formattedDate}</p>
         </div>
 
-        {/* Depositor */}
+        {/* Depositor Info */}
         <div className="border-t border-white pt-4">
           <h2 className="text-base font-semibold mb-1">Depositor</h2>
           <p><strong>Name:</strong> {depositor_name}</p>
           <p><strong>Phone:</strong> {depositor_phone}</p>
         </div>
 
-        {/* Receiver */}
+        {/* Receiver Info */}
         <div className="border-t border-white pt-4">
           <h2 className="text-base font-semibold mb-1">Receiver</h2>
-          <p><strong>Name:</strong> {receiver_name || receiver_account_name}</p>
-          <p><strong>Phone:</strong> {receiver_phone}</p>
+          <p>
+            <strong>Name:</strong>{" "}
+            {receipt.receiver?.name ||
+              receipt.bank_details?.account_name ||
+              receiver_name ||
+              receiver_account_name ||
+              "N/A"}
+          </p>
+          <p>
+            <strong>Phone:</strong>{" "}
+            {receipt.receiver?.phone || receiver_phone || depositor_phone || "N/A"}
+          </p>
           {country === "nigeria" ? (
             <>
-              <p><strong>Bank:</strong> {receiver_bank_name}</p>
-              <p><strong>Acct No:</strong> {receiver_account_number}</p>
+              <p>
+                <strong>Bank:</strong>{" "}
+                {receipt.bank_details?.bank_name || receiver_bank_name || "N/A"}
+              </p>
+              <p>
+                <strong>Acct No:</strong>{" "}
+                {receipt.bank_details?.account_number || receiver_account_number || "N/A"}
+              </p>
             </>
           ) : (
-            <p><strong>NITA Office:</strong> {nita_office}</p>
+            <p>
+              <strong>NITA Office:</strong>{" "}
+              {receipt.receiver?.nita_office || nita_office || "N/A"}
+            </p>
           )}
         </div>
+        
 
-        {/* Transaction */}
+        {/* Transaction Info */}
         <div className="border-t border-white pt-4">
           <h2 className="text-base font-semibold mb-1">Transaction</h2>
           <p><strong>Country:</strong> {country.toUpperCase()}</p>
           <p><strong>Amount Sent:</strong> {deposit_amount_dinar} Dinar</p>
           {fee_applied && <p className="text-red-300"><strong>Fee:</strong> 5 Dinar</p>}
           <p><strong>Rate:</strong> {conversion_rate}</p>
-          <p><strong>Amount Received:</strong> {converted_amount.toLocaleString()} {country === "nigeria" ? "NGN" : "XAF"}</p>
+          <p>
+            <strong>Amount Received:</strong>{" "}
+            {converted_amount.toLocaleString()}{" "}
+            {country.toLowerCase() === "nigeria" ? "NGN" : "XAF"}
+          </p>
         </div>
 
         {/* Footer */}
-        <div className="text-right text-xs opacity-90 pt-6 text-white">
-          <p><strong>Cashier:</strong> {cashier}</p>
+        <div className="text-right text-xs opacity-90 pt-6" style={{color: "#ffffff"}}>
+          <p><strong>Cashier:</strong> {cashier_name}</p>
           <p><strong>Ref ID:</strong> #{id}</p>
         </div>
       </div>
