@@ -1,171 +1,191 @@
 // src/pages/agent/AssignedRequests.jsx
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useState, useMemo, useRef } from "react";
 import { Link } from "react-router-dom";
-import api from "../../api/axios"; // your axios instance
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import api from "../../api/axios";
+import { toast } from "react-toastify";
 
 // Brand colors
 const BRAND = {
   green: "#014421",
-  gold:  "#D4AF37",
+  gold: "#D4AF37",
 };
 
+const PAGE_SIZE = 10;
+
 export default function AssignedRequests() {
-  const [rows, setRows] = useState([]); // current page rows
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [meta, setMeta] = useState({ count: 0, next: null, previous: null });
+  const [page, setPage] = useState(1);
+  const [searchQ, setSearchQ] = useState("");
+  const [localFilter, setLocalFilter] = useState("all");
   const errRef = useRef(null);
+  const qc = useQueryClient();
 
-  // ---- Fetch assigned requests from DRF (paginated) ----
-  const fetchAssigned = async (url = "/payments/agent/requests/") => {
-    try {
-      setLoading(true);
-      setError("");
-
-      // Always include the latest access token explicitly to avoid axios.js misconfig
-      const access = localStorage.getItem("access");
-      const res = await api.get(url, {
-        headers: access ? { Authorization: `Bearer ${access}` } : {},
-      });
-
-      const data = res.data;
-
-      // DRF paginated shape: { count, next, previous, results: [] }
-      if (data && Array.isArray(data.results)) {
-        setRows(data.results);
-        setMeta({ count: data.count || 0, next: data.next, previous: data.previous });
-      } else if (Array.isArray(data)) {
-        // Non-paginated fallback (just in case pagination gets disabled)
-        setRows(data);
-        setMeta({ count: data.length, next: null, previous: null });
-      } else {
-        // Unknown shape → treat as empty
-        setRows([]);
-        setMeta({ count: 0, next: null, previous: null });
-      }
-    } catch (err) {
-      console.error("❌ Error fetching assigned requests:", err);
-      setRows([]);
-      setMeta({ count: 0, next: null, previous: null });
-
-      // Common helpful messages
-      const msg =
-        err?.response?.status === 401
-          ? "You are not authorized. Please log in again."
-          : err?.response?.status === 403
-          ? "Forbidden. Your role or assigned country may be misconfigured."
-          : err?.response?.status === 404
-          ? "Endpoint not found. Check your frontend URL and backend routes."
-          : err?.message || "Failed to load assigned requests.";
-      setError(msg);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchAssigned(); // initial
-  }, []);
-
-  useEffect(() => {
-    if (error && errRef.current) {
-      errRef.current.focus();
-    }
-  }, [error]);
-
-  // ---- UI helpers ----
-  const pageHasData = rows.length > 0;
-
-  const formatDate = (iso) => {
-    if (!iso) return "—";
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return "—";
-    const day = d.toLocaleString("en-GB", { day: "2-digit" });
-    const month = d.toLocaleString("en-GB", { month: "short" });
-    const year = d.getFullYear();
-    const time = d.toLocaleString("en-GB", {
-      hour: "numeric",
-      minute: "2-digit",
-      hour12: true,
+  // ✅ Fetcher using your proven logic
+  const fetchAssigned = async (page = 1) => {
+    const access = localStorage.getItem("access");
+    const url = `/payments/agent/requests/?page=${page}`;
+    const res = await api.get(url, {
+      headers: access ? { Authorization: `Bearer ${access}` } : {},
     });
-    return `${day} ${month} ${year}, ${time}`;
+
+    const data = res.data;
+    if (data && Array.isArray(data.results)) {
+      return data;
+    } else if (Array.isArray(data)) {
+      return { count: data.length, next: null, previous: null, results: data };
+    } else {
+      return { count: 0, next: null, previous: null, results: [] };
+    }
   };
 
-  // Accessible status badge
-  const StatusBadge = ({ paid, canceled }) => {
-    if (canceled)
-      return <span className="px-2 py-1 rounded text-[10px] sm:text-xs bg-red-600 text-white">Cancelled</span>;
-    if (paid)
-      return <span className="px-2 py-1 rounded text-[10px] sm:text-xs bg-green-600 text-white">Paid</span>;
-    return <span className="px-2 py-1 rounded text-[10px] sm:text-xs bg-amber-400 text-black">Pending</span>;
+  // React Query: Assigned requests
+  const {
+    data: paginated,
+    isLoading,
+    isError,
+    error,
+    isFetching,
+  } = useQuery({
+    queryKey: ["assignedRequests", page],
+    queryFn: () => fetchAssigned(page),
+    // ["assignedRequests", page], () => fetchAssigned(page), {
+    keepPreviousData: true,
+    staleTime: 30000,
+    refetchOnWindowFocus: true,
+  });
+
+  // Mutation: Confirm payment
+  const confirmMutation = useMutation({
+    mutationFn: async (id) => {
+      return api.patch(`/payments/agent/confirm/${id}/`, { is_paid: true });
+    },
+    onMutate: async (id) => {
+      await qc.cancelQueries({ queryKey: ["assignedRequests"] });
+      const snapshot = qc.getQueryData(["assignedRequests", page]);
+      if (snapshot) {
+        qc.setQueryData(["assignedRequests", page], {
+          ...snapshot,
+          results: snapshot.results.filter((r) => r.id !== id),
+          count: Math.max(0, snapshot.count - 1),
+        });
+      }
+      return { snapshot };
+    },
+    onError: (err, variables, context) => {
+      toast.error("Confirm failed. Please try again.");
+      if (context?.snapshot) qc.setQueryData(["assignedRequests", page], context.snapshot);
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["assignedRequests"] });
+      qc.invalidateQueries({ queryKey: ["receipt"] });
+    },
+    onSuccess: () => {
+      toast.success("Payment confirmed successfully.");
+    },
+  });
+
+  // Derived data
+  const results = paginated?.results ?? [];
+  const total = paginated?.count ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  // Filter + search (client-side)
+  const filtered = useMemo(() => {
+    const q = searchQ.trim().toLowerCase();
+    return results.filter((r) => {
+      if (localFilter === "pending" && (r.is_paid || r.is_cancelled)) return false;
+      if (localFilter === "paid" && !r.is_paid) return false;
+      if (localFilter === "cancelled" && !r.is_cancelled) return false;
+
+      if (!q) return true;
+      return (
+        (r.receiver_name || "").toLowerCase().includes(q) ||
+        (r.depositor_name || "").toLowerCase().includes(q) ||
+        (r.depositor_phone || "").toLowerCase().includes(q) ||
+        String(r.id).includes(q)
+      );
+    });
+  }, [results, searchQ, localFilter]);
+
+  // Handlers
+  const handleConfirm = (id) => {
+    const ok = window.confirm("Confirm that you have made the payment for this request?");
+    if (!ok) return; 
+    confirmMutation.mutate(id);
   };
 
-  // Accessibility/ARIA: provide table caption for context
-  const TableCaption = () => (
-    <caption className="sr-only">
-      Table of assigned payment requests filtered by your assigned country.
-    </caption>
-  );
+  const gotoPage = (n) => {
+    if (n < 1 || n > totalPages) return;
+    setPage(n);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   return (
-    // ❗ Do NOT wrap with DashboardLayout here.
-    // This component should render inside a route that already uses <DashboardLayout> with <Outlet/>.
     <div className="w-full px-4 sm:px-6 lg:px-8 mx-auto">
       {/* Header */}
       <div className="flex items-center justify-between mt-2 mb-4">
         <h1 className="text-xl sm:text-2xl font-bold" style={{ color: BRAND.green }}>
-          Payment Requests
+          Assigned Payment Requests
         </h1>
 
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => fetchAssigned()}
-            className="rounded-lg px-3 py-2 text-sm font-medium border"
-            style={{ borderColor: BRAND.green, color: BRAND.green }}
-            aria-label="Refresh list"
-          >
-            Refresh
-          </button>
-        </div>
+        <button
+          onClick={() => qc.invalidateQueries(["assignedRequests"])}
+          className="rounded-lg px-3 py-2 text-sm font-medium border"
+          style={{ borderColor: BRAND.green, color: BRAND.green }}
+        >
+          Refresh
+        </button>
       </div>
 
-      {/* Error */}
-      {error && (
+      {/* Controls */}
+      <div className="flex flex-col md:flex-row md:items-center gap-3 mb-4">
+        <input
+          type="search"
+          placeholder="Search by receiver, depositor, phone, or id"
+          value={searchQ}
+          onChange={(e) => setSearchQ(e.target.value)}
+          className="flex-1 px-3 py-2 border rounded-lg"
+          aria-label="Search assigned requests"
+        />
+        <select
+          value={localFilter}
+          onChange={(e) => setLocalFilter(e.target.value)}
+          className="mt-2 md:mt-0 px-3 py-2 border rounded-lg"
+          aria-label="Filter requests"
+        >
+          <option value="all">All</option>
+          <option value="pending">Pending</option>
+          <option value="paid">Paid</option>
+          <option value="cancelled">Cancelled</option>
+        </select>
+      </div>
+
+      {/* Loading / Error / Empty / Data states */}
+      {isLoading || isFetching ? (
+        <div className="rounded-xl p-4 bg-white dark:bg-gray-900 shadow">
+          <SkeletonTable />
+        </div>
+      ) : isError ? (
         <div
           ref={errRef}
           tabIndex={-1}
           className="mb-4 rounded-lg border border-red-300 bg-red-50 p-3 text-red-700"
           role="alert"
-          aria-live="assertive"
         >
-          {error}
+          {error?.message || "Failed to load assigned requests."}
         </div>
-      )}
-
-      {/* Loading skeleton */}
-      {loading && (
-        <div className="rounded-xl p-4 bg-white dark:bg-gray-900 shadow">
-          <SkeletonTable />
-        </div>
-      )}
-
-      {/* Empty state */}
-      {!loading && !error && !pageHasData && (
+      ) : filtered.length === 0 ? (
         <div className="rounded-xl p-8 bg-white dark:bg-gray-900 text-center shadow">
           <p className="text-gray-700 dark:text-gray-200">No assigned requests found.</p>
           <p className="text-sm text-gray-500 mt-1">New requests will show up here automatically.</p>
         </div>
-      )}
-
-      {/* Table */}
-      {!loading && !error && pageHasData && (
+      ) : (
         <div className="rounded-2xl overflow-hidden shadow bg-white dark:bg-gray-900">
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm" aria-label="Assigned requests table">
-              <TableCaption />
               <thead className="text-left" style={{ backgroundColor: BRAND.green, color: "white" }}>
                 <tr>
-                  <Th className="w-16">#</Th>
+                  <Th>#</Th>
                   <Th>Receiver</Th>
                   <Th>Amount (Dinar)</Th>
                   <Th>Date</Th>
@@ -174,28 +194,27 @@ export default function AssignedRequests() {
                   <Th className="text-right pr-4">Actions</Th>
                 </tr>
               </thead>
-
               <tbody className="divide-y divide-gray-200 dark:divide-gray-800">
-                {rows.map((r, idx) => (
-                  <tr
-                    key={r.id}
-                    className="hover:bg-gray-50 dark:hover:bg-gray-800/60 transition-colors"
-                  >
-                    <Td>{idx + 1}</Td>
+                {filtered.map((r, i) => (
+                  <tr key={r.id} className="hover:bg-gray-50 dark:hover:bg-gray-800/60 transition-colors">
+                    <Td>{(page - 1) * PAGE_SIZE + i + 1}</Td>
                     <Td className="font-medium">{r.receiver_name || "—"}</Td>
                     <Td className="tabular-nums">
-                      {r.deposit_amount_dinar
-                        ? Number(r.deposit_amount_dinar).toLocaleString()
-                        : "—"}
+                      {r.deposit_amount_dinar ? Number(r.deposit_amount_dinar).toLocaleString() : "—"}
                     </Td>
                     <Td>{formatDate(r.created_at)}</Td>
                     <Td>{r.depositor_name || "—"}</Td>
                     <Td>
-                      <StatusBadge paid={r.is_paid} canceled={r.is_cancelled} />
+                      {r.is_cancelled ? (
+                        <Badge color="red">Cancelled</Badge>
+                      ) : r.is_paid ? (
+                        <Badge color="green">Paid</Badge>
+                      ) : (
+                        <Badge color="amber">Pending</Badge>
+                      )}
                     </Td>
                     <Td className="text-right pr-4">
                       <div className="flex justify-end gap-2">
-                        {/* View receipt (re-uses cashier receipt view) */}
                         <Link
                           to={`/dashboard/receipt/${r.id}`}
                           className="inline-flex items-center rounded-lg px-3 py-2 text-xs font-semibold"
@@ -204,15 +223,14 @@ export default function AssignedRequests() {
                           View
                         </Link>
 
-                        {/* Confirm payment (we’ll implement confirm flow/page next) */}
                         {!r.is_paid && !r.is_cancelled && (
-                          <Link
-                            to={`/dashboard/agent/confirm/${r.id}`}
+                          <button
+                            onClick={() => handleConfirm(r.id)}
                             className="inline-flex items-center rounded-lg px-3 py-2 text-xs font-semibold"
                             style={{ border: `1px solid ${BRAND.green}`, color: BRAND.green }}
                           >
                             Confirm
-                          </Link>
+                          </button>
                         )}
                       </div>
                     </Td>
@@ -222,28 +240,27 @@ export default function AssignedRequests() {
             </table>
           </div>
 
-          {/* Server-side pagination (DRF next/previous) */}
+          {/* Pagination */}
           <div className="flex items-center justify-between px-4 py-3">
             <span className="text-xs sm:text-sm text-gray-600 dark:text-gray-300">
-              Showing {rows.length} of {meta.count} assigned requests
+              Showing {(page - 1) * PAGE_SIZE + 1}–
+              {Math.min(page * PAGE_SIZE, total)} of {total}
             </span>
-
             <div className="flex items-center gap-2">
               <button
-                onClick={() => meta.previous && fetchAssigned(meta.previous)}
-                disabled={!meta.previous}
+                onClick={() => gotoPage(page - 1)}
+                disabled={page === 1}
                 className="rounded-md px-3 py-2 text-sm font-medium disabled:opacity-50"
                 style={{ border: `1px solid ${BRAND.green}`, color: BRAND.green }}
-                aria-label="Previous page"
               >
                 Prev
               </button>
+              <span className="text-sm tabular-nums">{page} / {totalPages}</span>
               <button
-                onClick={() => meta.next && fetchAssigned(meta.next)}
-                disabled={!meta.next}
+                onClick={() => gotoPage(page + 1)}
+                disabled={page === totalPages}
                 className="rounded-md px-3 py-2 text-sm font-medium disabled:opacity-50"
                 style={{ border: `1px solid ${BRAND.green}`, color: BRAND.green }}
-                aria-label="Next page"
               >
                 Next
               </button>
@@ -255,23 +272,22 @@ export default function AssignedRequests() {
   );
 }
 
-/* ---------- Tiny presentational helpers ---------- */
-
+/* ---------- UI Helpers ---------- */
 function Th({ children, className = "" }) {
-  return (
-    <th
-      scope="col"
-      className={`px-4 py-3 text-xs sm:text-sm font-semibold whitespace-nowrap ${className}`}
-    >
-      {children}
-    </th>
-  );
+  return <th scope="col" className={`px-4 py-3 text-xs sm:text-sm font-semibold whitespace-nowrap ${className}`}>{children}</th>;
 }
-
 function Td({ children, className = "" }) {
   return <td className={`px-4 py-3 align-middle whitespace-nowrap ${className}`}>{children}</td>;
 }
-
+function Badge({ color = "gray", children }) {
+  const map = {
+    green: "bg-green-600 text-white",
+    red: "bg-red-600 text-white",
+    amber: "bg-amber-400 text-black",
+    gray: "bg-gray-200 text-gray-800",
+  };
+  return <span className={`px-2 py-1 rounded text-[10px] sm:text-xs ${map[color]}`}>{children}</span>;
+}
 function SkeletonTable() {
   return (
     <div className="animate-pulse">
@@ -284,3 +300,14 @@ function SkeletonTable() {
     </div>
   );
 }
+function formatDate(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  const day = d.toLocaleString("en-GB", { day: "2-digit" });
+  const month = d.toLocaleString("en-GB", { month: "short" });
+  const year = d.getFullYear();
+  const time = d.toLocaleString("en-GB", { hour: "numeric", minute: "2-digit", hour12: true });
+  return `${day} ${month} ${year}, ${time}`;
+}
+// Example: 05 Aug 2023, 3:30 PM

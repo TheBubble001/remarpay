@@ -16,6 +16,7 @@ import CashierHistory from "../pages/cashier/CashierHistory";
 
 // Agent pages
 import AssignedRequests from "../pages/agent/AssignedRequests";
+import AgentDashboard from "../pages/agent/AgentDashboard";
 
 // Fallback
 import NotFound from "../pages/shared/NotFound";
@@ -35,7 +36,9 @@ export default function AppRoutes() {
           <Route path="/dashboard/receipt/:id" element={<Receipt />} />
           <Route path="cashier/history" element={<CashierHistory />} />
 
+          {/* Agent Routes */}
           <Route path="/dashboard/agent/pending" element={<AssignedRequests />} />
+          <Route path="/dashboard/agent" element={<AgentDashboard />} />
 
         </Route>
       </Route>
