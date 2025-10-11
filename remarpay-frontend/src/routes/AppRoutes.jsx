@@ -17,6 +17,7 @@ import CashierHistory from "../pages/cashier/CashierHistory";
 // Agent pages
 import AssignedRequests from "../pages/agent/AssignedRequests";
 import AgentDashboard from "../pages/agent/AgentDashboard";
+import AgentHistory from "../pages/agent/AgentHistory";
 
 // Fallback
 import NotFound from "../pages/shared/NotFound";
@@ -39,7 +40,7 @@ export default function AppRoutes() {
           {/* Agent Routes */}
           <Route path="/dashboard/agent/pending" element={<AssignedRequests />} />
           <Route path="/dashboard/agent" element={<AgentDashboard />} />
-
+          <Route path="/dashboard/agent/history" element={<AgentHistory />} />
         </Route>
       </Route>
 
