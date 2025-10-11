@@ -12,7 +12,7 @@ from payments.serializers import (
     PaymentRequestSerializer,
     AgentPaymentConfirmationSerializer
 )
-from accounts.permissions import IsCashier
+from accounts.permissions import IsCashier, IsAgent
 
 # Cashier: Create new payment request
 class CreatePaymentRequestView(generics.CreateAPIView):
@@ -273,3 +273,23 @@ class SharedReceiptView(APIView):
         }
 
         return Response(data, status=status.HTTP_200_OK)
+
+class AgentHistoryView(generics.ListAPIView):
+    """
+    Returns all confirmed (paid) requests for the authenticated agent.
+    Used in the Agent Dashboard 'History' tab.
+    """
+    serializer_class = PaymentRequestSerializer
+    permission_classes = [permissions.IsAuthenticated, IsAgent]
+
+    def get_queryset(self):
+        user = self.request.user
+        return (
+            PaymentRequest.objects.filter(
+                payment_agent=user,
+                is_paid=True,
+                is_cancelled=False
+            )
+            .select_related("payment_agent", "cashier")
+            .order_by("-paid_at", "-id")
+        )
