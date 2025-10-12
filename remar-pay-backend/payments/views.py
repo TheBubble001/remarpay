@@ -1,6 +1,6 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from django.db.models import Q
-from django.utils import timezone
+from django.utils.timezone import make_aware, now
 from rest_framework import generics, status, permissions
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -88,7 +88,7 @@ class ConfirmPaymentView(generics.UpdateAPIView):
     def perform_update(self, serializer):
         serializer.save(
             is_paid=True,
-            paid_at=timezone.now(),
+            paid_at=now(),
             payment_agent=self.request.user
         )
 
@@ -314,60 +314,97 @@ class AgentOverviewAPIView(APIView):
         - Requires the user to be authenticated.
     Returns:
         - JSON response with summary and financial analytics for the agent's dashboard.
+
+    Extended: Adds query parameters for date-range filtering.
+    
+    Supported query params:
+      - range: 'day' | 'week' | 'month' | 'year' | 'all' (default='all')
+      - start_date, end_date: YYYY-MM-DD (used if range=custom or when provided)
+    
+    Example:
+      /api/payments/agent/overview/?range=month
+      /api/payments/agent/overview/?start_date=2025-10-01&end_date=2025-10-12
     """
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        # Determine country (agent's assigned country)
         country = (request.user.assigned_country or "").lower()
         if not country:
             return Response({"error": "No country assigned to this agent."}, status=400)
 
-        # Get latest exchange rate for the country
+        # ---- Get latest rate ----
         rate = ExchangeRate.objects.filter(country=country).order_by('-updated_at').first()
         if not rate:
             return Response({"error": "No exchange rate configured for this country."}, status=404)
 
-        # Convert to Decimal for safety
         market_rate = Decimal(str(rate.market_rate))
         remar_rate = Decimal(str(rate.remar_rate))
 
-        # Base queryset for this country and confirmed (paid) requests
-        confirmed_qs = PaymentRequest.objects.filter(
-            country=country, is_paid=True, is_cancelled=False, payment_agent=request.user
-        )
+        # ---- Handle date filters ----
+        range_param = request.query_params.get("range", "all").lower()
+        start_date_str = request.query_params.get("start_date")
+        end_date_str = request.query_params.get("end_date")
 
-        # Totals & counts
-        total_requests = PaymentRequest.objects.filter(country=country).count()
-        pending = PaymentRequest.objects.filter(country=country, is_paid=False, is_cancelled=False).count()
-        confirmed = PaymentRequest.objects.filter(country=country, is_paid=True, is_cancelled=False).count()
-        cancelled = PaymentRequest.objects.filter(country=country, is_cancelled=True).count()
+        now_aware = now()
 
-        # Financial aggregations (confirmed requests only)
+        # Default: no filter
+        start_date = end_date = None
+
+        if range_param == "day":
+            start_date = now_aware - timedelta(days=1)
+        elif range_param == "week":
+            start_date = now_aware - timedelta(days=7)
+        elif range_param == "month":
+            start_date = now_aware - timedelta(days=30)
+        elif range_param == "year":
+            start_date = now_aware - timedelta(days=365)
+        elif start_date_str and end_date_str:
+            try:
+                start_date = make_aware(datetime.strptime(start_date_str, "%Y-%m-%d"))
+                end_date = make_aware(datetime.strptime(end_date_str, "%Y-%m-%d")) + timedelta(days=1)
+            except ValueError:
+                return Response({"error": "Invalid date format. Use YYYY-MM-DD."}, status=400)
+
+        # ---- Base queryset ----
+        base_filter = Q(country=country)
+        confirmed_filter = Q(country=country, is_paid=True, is_cancelled=False, payment_agent=request.user)
+
+        if start_date and end_date:
+            base_filter &= Q(created_at__range=(start_date, end_date))
+            confirmed_filter &= Q(paid_at__range=(start_date, end_date))
+
+        confirmed_qs = PaymentRequest.objects.filter(confirmed_filter)
+
+        # ---- Totals and counts ----
+        total_requests = PaymentRequest.objects.filter(base_filter).count()
+        pending = PaymentRequest.objects.filter(base_filter, is_paid=False, is_cancelled=False).count()
+        confirmed = confirmed_qs.count()
+        cancelled = PaymentRequest.objects.filter(base_filter, is_cancelled=True).count()
+
+        # ---- Financial aggregates ----
         total_sent_dinar = confirmed_qs.aggregate(total=Sum('deposit_amount_dinar'))['total'] or Decimal('0')
         total_converted = confirmed_qs.aggregate(total=Sum('converted_amount'))['total'] or Decimal('0')
 
-        # ----- Profit from spread (in Dinar) -----
-        # per-request (Dinar) = (net_amount_dinar * (market_rate - remar_rate)) / market_rate
+        # Profit from spread
         profit_expr = ExpressionWrapper(
             F('net_amount_dinar') * (Value(market_rate) - F('conversion_rate')) / Value(market_rate),
             output_field=DecimalField(max_digits=20, decimal_places=2)
         )
-
         profit_from_spread = confirmed_qs.aggregate(total=Sum(profit_expr))['total'] or Decimal('0')
 
-        # ----- Fee total (5 Dinar per request where fee_applied=True) -----
+        # Fee profit (5 Dinar each)
         fee_count = confirmed_qs.filter(fee_applied=True).count()
         fee_total = Decimal('5') * Decimal(fee_count)
 
         total_profit_dinar = (profit_from_spread + fee_total).quantize(Decimal('0.01'))
 
-        # Profit margin percent: profit / total_sent_dinar * 100 (if total_sent_dinar > 0)
-        if total_sent_dinar and total_sent_dinar != 0:
-            profit_margin_percent = float((total_profit_dinar / Decimal(total_sent_dinar)) * 100)
-        else:
-            profit_margin_percent = 0.0
+        profit_margin_percent = (
+            float((total_profit_dinar / Decimal(total_sent_dinar)) * 100)
+            if total_sent_dinar > 0
+            else 0.0
+        )
 
+        # ---- Response ----
         data = {
             "country": country.title(),
             "market_rate": float(market_rate),
@@ -383,14 +420,15 @@ class AgentOverviewAPIView(APIView):
                 "total_converted": float(total_converted),
                 "total_profit_dinar": float(total_profit_dinar),
                 "profit_margin_percent": round(profit_margin_percent, 2),
-            }
+            },
+            "filters": {
+                "range": range_param,
+                "start_date": start_date_str,
+                "end_date": end_date_str,
+            },
         }
 
         return Response(data)
 
-
 # Note: Managers and tech-admins can use the Search/Filter endpoint to view all requests.
-"""
-    Provides dashboard summary and profit analytics for the agent.
-    Shows counts, financial totals, and profit based on Remar vs Market rates.
-    """
+# If needed, a separate ManagerOverviewAPIView can be created with broader data access.
