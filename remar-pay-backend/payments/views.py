@@ -7,7 +7,8 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from django.shortcuts import get_object_or_404
 from decimal import Decimal
-
+#from django.db import models
+from django.db.models import Sum, F, Q, Value, ExpressionWrapper, DecimalField
 from payments.models import PaymentRequest
 from payments.serializers import (
     PaymentRequestSerializer,
@@ -299,75 +300,97 @@ class AgentHistoryView(generics.ListAPIView):
 
 class AgentOverviewAPIView(APIView):
     """
-    Provides dashboard summary and profit analytics for the agent.
-    Shows counts, financial totals, and profit based on Remar vs Market rates.
+    AgentOverviewAPIView provides a dashboard summary and profit analytics for agents.
+    This API view returns key metrics and financial analytics for the authenticated agent, including:
+    - The agent's assigned country and current exchange rates (market and Remar rates).
+    - Summary counts of payment requests (total, pending, confirmed, cancelled) for the agent's country.
+    - Financial totals for confirmed payment requests, including:
+        - Total amount sent in Dinar.
+        - Total converted amount.
+        - Total profit in Dinar (from both exchange rate spread and applied fees).
+        - Profit margin as a percentage of total sent.
+    - Handles cases where the agent has no assigned country or no exchange rate is configured.
+    Permissions:
+        - Requires the user to be authenticated.
+    Returns:
+        - JSON response with summary and financial analytics for the agent's dashboard.
     """
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        user = request.user
+        # Determine country (agent's assigned country)
+        country = (request.user.assigned_country or "").lower()
+        if not country:
+            return Response({"error": "No country assigned to this agent."}, status=400)
 
-        # Safety check: ensures user has assigned country
-        if not hasattr(user, "assigned_country") or not user.assigned_country:
-            return Response({"error": "Agent has no assigned country."}, status=400)
-
-        country = user.assigned_country.lower()
-
-        # Get the latest rate for this country
-        rate = ExchangeRate.objects.filter(country=country).order_by("-updated_at").first()
+        # Get latest exchange rate for the country
+        rate = ExchangeRate.objects.filter(country=country).order_by('-updated_at').first()
         if not rate:
-            return Response({"error": f"No exchange rate found for {country}."}, status=404)
+            return Response({"error": "No exchange rate configured for this country."}, status=404)
 
-        # Query agent's payment requests (excluding cancelled, if needed)
-        requests_qs = PaymentRequest.objects.filter(payment_agent=user)
+        # Convert to Decimal for safety
+        market_rate = Decimal(str(rate.market_rate))
+        remar_rate = Decimal(str(rate.remar_rate))
 
-        total_requests = requests_qs.count()
-        pending_count = requests_qs.filter(status="pending").count()
-        confirmed_qs = requests_qs.filter(status="confirmed")
-        cancelled_count = requests_qs.filter(status="cancelled").count()
+        # Base queryset for this country and confirmed (paid) requests
+        confirmed_qs = PaymentRequest.objects.filter(
+            country=country, is_paid=True, is_cancelled=False, payment_agent=request.user
+        )
 
-        total_sent_dinar = confirmed_qs.aggregate(total=models.Sum("deposit_amount_dinar"))["total"] or Decimal("0.00")
-        total_converted = confirmed_qs.aggregate(total=models.Sum("converted_amount"))["total"] or Decimal("0.00")
+        # Totals & counts
+        total_requests = PaymentRequest.objects.filter(country=country).count()
+        pending = PaymentRequest.objects.filter(country=country, is_paid=False, is_cancelled=False).count()
+        confirmed = PaymentRequest.objects.filter(country=country, is_paid=True, is_cancelled=False).count()
+        cancelled = PaymentRequest.objects.filter(country=country, is_cancelled=True).count()
 
-        # Compute total profit (in Dinar)
-        total_profit_dinar = Decimal("0.00")
-        for req in confirmed_qs:
-            net_amount = req.net_amount_dinar or Decimal("0.00")
-            deposit_amount = req.deposit_amount_dinar or Decimal("0.00")
+        # Financial aggregations (confirmed requests only)
+        total_sent_dinar = confirmed_qs.aggregate(total=Sum('deposit_amount_dinar'))['total'] or Decimal('0')
+        total_converted = confirmed_qs.aggregate(total=Sum('converted_amount'))['total'] or Decimal('0')
 
-            # Profit = (market - remar) * net_amount
-            profit = (rate.market_rate - rate.remar_rate) * net_amount
+        # ----- Profit from spread (in Dinar) -----
+        # per-request (Dinar) = (net_amount_dinar * (market_rate - remar_rate)) / market_rate
+        profit_expr = ExpressionWrapper(
+            F('net_amount_dinar') * (Value(market_rate) - F('conversion_rate')) / Value(market_rate),
+            output_field=DecimalField(max_digits=20, decimal_places=2)
+        )
 
-            # Add 5 Dinar fee if applicable (<500)
-            if deposit_amount < 500:
-                profit += Decimal("5.00")
+        profit_from_spread = confirmed_qs.aggregate(total=Sum(profit_expr))['total'] or Decimal('0')
 
-            total_profit_dinar += profit
+        # ----- Fee total (5 Dinar per request where fee_applied=True) -----
+        fee_count = confirmed_qs.filter(fee_applied=True).count()
+        fee_total = Decimal('5') * Decimal(fee_count)
 
-        # Compute profit margin percentage (based on rate difference)
-        try:
-            profit_margin_percent = ((rate.market_rate - rate.remar_rate) / rate.market_rate) * 100
-        except ZeroDivisionError:
-            profit_margin_percent = 0
+        total_profit_dinar = (profit_from_spread + fee_total).quantize(Decimal('0.01'))
+
+        # Profit margin percent: profit / total_sent_dinar * 100 (if total_sent_dinar > 0)
+        if total_sent_dinar and total_sent_dinar != 0:
+            profit_margin_percent = float((total_profit_dinar / Decimal(total_sent_dinar)) * 100)
+        else:
+            profit_margin_percent = 0.0
 
         data = {
             "country": country.title(),
-            "market_rate": rate.market_rate,
-            "remar_rate": rate.remar_rate,
+            "market_rate": float(market_rate),
+            "remar_rate": float(remar_rate),
             "summary": {
                 "total_requests": total_requests,
-                "pending": pending_count,
-                "confirmed": confirmed_qs.count(),
-                "cancelled": cancelled_count,
+                "pending": pending,
+                "confirmed": confirmed,
+                "cancelled": cancelled,
             },
             "financials": {
-                "total_sent_dinar": round(total_sent_dinar, 2),
-                "total_converted": round(total_converted, 2),
-                "total_profit_dinar": round(total_profit_dinar, 2),
+                "total_sent_dinar": float(total_sent_dinar),
+                "total_converted": float(total_converted),
+                "total_profit_dinar": float(total_profit_dinar),
                 "profit_margin_percent": round(profit_margin_percent, 2),
-            },
+            }
         }
 
-        return Response(data, status=200)
+        return Response(data)
+
 
 # Note: Managers and tech-admins can use the Search/Filter endpoint to view all requests.
+"""
+    Provides dashboard summary and profit analytics for the agent.
+    Shows counts, financial totals, and profit based on Remar vs Market rates.
+    """
