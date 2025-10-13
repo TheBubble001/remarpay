@@ -1,5 +1,4 @@
 from datetime import datetime, timedelta
-from django.db.models import Q
 from django.utils.timezone import make_aware, now
 from rest_framework import generics, status, permissions
 from rest_framework.views import APIView
@@ -7,7 +6,7 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from django.shortcuts import get_object_or_404
 from decimal import Decimal
-#from django.db import models
+from django.db.models.functions import TruncDate
 from django.db.models import Sum, F, Q, Value, ExpressionWrapper, DecimalField
 from payments.models import PaymentRequest
 from payments.serializers import (
@@ -298,6 +297,117 @@ class AgentHistoryView(generics.ListAPIView):
             .order_by("-paid_at", "-id")
         )
 
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        country = (request.user.assigned_country or "").lower()
+        if not country:
+            return Response({"error": "No country assigned to this agent."}, status=400)
+
+        # ---- Get latest rate ----
+        rate = ExchangeRate.objects.filter(country=country).order_by('-updated_at').first()
+        if not rate:
+            return Response({"error": "No exchange rate configured for this country."}, status=404)
+
+        market_rate = Decimal(str(rate.market_rate))
+        remar_rate = Decimal(str(rate.remar_rate))
+
+        # ---- Handle date filters ----
+        range_param = request.query_params.get("range", "all").lower()
+        start_date_str = request.query_params.get("start_date")
+        end_date_str = request.query_params.get("end_date")
+
+        now_aware = now()
+
+        # Default: no filter
+        start_date = end_date = None
+
+        if range_param == "day":
+            start_date = now_aware - timedelta(days=1)
+        elif range_param == "week":
+            start_date = now_aware - timedelta(days=7)
+        elif range_param == "month":
+            start_date = now_aware - timedelta(days=30)
+        elif range_param == "year":
+            start_date = now_aware - timedelta(days=365)
+        elif start_date_str and end_date_str:
+            try:
+                start_date = make_aware(datetime.strptime(start_date_str, "%Y-%m-%d"))
+                end_date = make_aware(datetime.strptime(end_date_str, "%Y-%m-%d")) + timedelta(days=1)
+            except ValueError:
+                return Response({"error": "Invalid date format. Use YYYY-MM-DD."}, status=400)
+
+        # ---- Base queryset ----
+        base_filter = Q(country=country)
+        confirmed_filter = Q(country=country, is_paid=True, is_cancelled=False, payment_agent=request.user)
+
+        if start_date and end_date:
+            base_filter &= Q(created_at__range=(start_date, end_date))
+            confirmed_filter &= Q(paid_at__range=(start_date, end_date))
+
+        confirmed_qs = PaymentRequest.objects.filter(confirmed_filter)
+
+        # ---- Totals and counts ----
+        total_requests = PaymentRequest.objects.filter(base_filter).count()
+        pending = PaymentRequest.objects.filter(base_filter, is_paid=False, is_cancelled=False).count()
+        confirmed = confirmed_qs.count()
+        cancelled = PaymentRequest.objects.filter(base_filter, is_cancelled=True).count()
+
+        # ---- Financial aggregates ----
+        aggregates = confirmed_qs.aggregate(
+            total_sent=Sum('deposit_amount_dinar'),
+            total_converted=Sum('converted_amount'),
+        )
+        total_sent_dinar = aggregates['total_sent'] or Decimal('0')
+        total_converted = aggregates['total_converted'] or Decimal('0')
+
+
+        # Profit from spread
+        profit_expr = ExpressionWrapper(
+            F('net_amount_dinar') * (Value(market_rate) - F('conversion_rate')) / Value(market_rate),
+            output_field=DecimalField(max_digits=20, decimal_places=2)
+        )
+        profit_from_spread = confirmed_qs.aggregate(total=Sum(profit_expr))['total'] or Decimal('0')
+
+        # Fee profit (5 Dinar each)
+        fee_count = confirmed_qs.filter(fee_applied=True).count()
+        fee_total = Decimal('5') * Decimal(fee_count)
+
+        total_profit_dinar = (profit_from_spread + fee_total).quantize(Decimal('0.01'))
+
+        profit_margin_percent = (
+            float((total_profit_dinar / Decimal(total_sent_dinar)) * 100)
+            if total_sent_dinar > 0
+            else 0.0
+        )
+
+        # ---- Response ----
+        data = {
+            "country": country.title(),
+            "market_rate": float(market_rate),
+            "remar_rate": float(remar_rate),
+            "summary": {
+                "total_requests": total_requests,
+                "pending": pending,
+                "confirmed": confirmed,
+                "cancelled": cancelled,
+            },
+            "financials": {
+                "total_sent_dinar": float(total_sent_dinar),
+                "total_converted": float(total_converted),
+                "total_profit_dinar": float(total_profit_dinar),
+                "profit_margin_percent": round(profit_margin_percent, 2),
+            },
+            "filters": {
+                "range": range_param,
+                "start_date": start_date_str,
+                "end_date": end_date_str,
+            },
+           # "trend": trend_data,
+        }
+
+        return Response(data)
+
 class AgentOverviewAPIView(APIView):
     """
     AgentOverviewAPIView provides a dashboard summary and profit analytics for agents.
@@ -309,9 +419,12 @@ class AgentOverviewAPIView(APIView):
         - Total converted amount.
         - Total profit in Dinar (from both exchange rate spread and applied fees).
         - Profit margin as a percentage of total sent.
+    - Daily trend data showing converted amounts and profit over time.
     - Handles cases where the agent has no assigned country or no exchange rate is configured.
+    
     Permissions:
         - Requires the user to be authenticated.
+    
     Returns:
         - JSON response with summary and financial analytics for the agent's dashboard.
 
@@ -404,6 +517,46 @@ class AgentOverviewAPIView(APIView):
             else 0.0
         )
 
+        # ---- Daily trend data (for charting) ----
+        # Calculate profit dynamically for each date
+        trend_date_field = 'paid_at' if start_date and end_date else 'created_at'
+        
+        trend_qs = (
+            PaymentRequest.objects.filter(confirmed_filter)
+            .annotate(
+                date=TruncDate(trend_date_field),
+                # Calculate profit from spread for each transaction
+                spread_profit=ExpressionWrapper(
+                    F('net_amount_dinar') * (Value(market_rate) - F('conversion_rate')) / Value(market_rate),
+                    output_field=DecimalField(max_digits=20, decimal_places=2)
+                ),
+                # Calculate fee profit (5 Dinar if fee_applied, else 0)
+                fee_profit=ExpressionWrapper(
+                    F('fee_applied') * Value(Decimal('5')),
+                    output_field=DecimalField(max_digits=10, decimal_places=2)
+                )
+            )
+            .values('date')
+            .annotate(
+                total_converted=Sum('converted_amount'),
+                total_spread_profit=Sum('spread_profit'),
+                total_fee_profit=Sum('fee_profit'),
+            )
+            .order_by('date')
+        )
+
+        trend_data = [
+            {
+                "date": item["date"].strftime("%Y-%m-%d"),
+                "total_converted": float(item["total_converted"] or 0),
+                "profit_dinar": float(
+                    (item["total_spread_profit"] or Decimal('0')) + 
+                    (item["total_fee_profit"] or Decimal('0'))
+                ),
+            }
+            for item in trend_qs
+        ]
+
         # ---- Response ----
         data = {
             "country": country.title(),
@@ -426,6 +579,7 @@ class AgentOverviewAPIView(APIView):
                 "start_date": start_date_str,
                 "end_date": end_date_str,
             },
+            "trend": trend_data,
         }
 
         return Response(data)
