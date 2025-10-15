@@ -1,9 +1,9 @@
 // src/pages/agent/AgentCharts.jsx
 import React from "react";
 import { useQuery } from "@tanstack/react-query";
-import axios from "@/api/axios";
-import ChartCard from "@/components/charts/ChartCard";
-import LineChartComponent from "@/components/charts/LineChartComponent";
+import axios from "../../api/axios";
+import ChartCard from "../../components/charts/ChartCard";
+import LineChartComponent from "../../components/charts/LineChartComponent";
 
 const AgentCharts = () => {
   const { data, isLoading, isError } = useQuery({

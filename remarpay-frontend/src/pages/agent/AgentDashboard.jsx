@@ -9,6 +9,7 @@ import {
 import dayjs from "dayjs";
 import { motion, AnimatePresence } from "framer-motion";
 import { Link } from "react-router-dom";
+import AgentCharts from "./AgentCharts";
 
 // Fetch Agent Overview
 const fetchAgentOverview = async (range, startDate, endDate) => {
@@ -282,6 +283,12 @@ export default function AgentDashboard() {
           />
         </div>
       </div>
+
+      {/* === Charts Section === */}
+      <div className="mt-8">
+        <AgentCharts />
+      </div>
+
 
       {/* === Recent Assigned Requests Section === */}
       <div className="mt-8">
