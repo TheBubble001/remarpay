@@ -5,6 +5,8 @@ import axios from "../../api/axios";
 import ChartCard from "../../components/charts/ChartCard";
 import LineChartComponent from "../../components/charts/LineChartComponent";
 import BarChartComponent from "../../components/charts/BarChartComponent";
+import PieChartComponent from "../../components/charts/PieChartComponent";
+import AreaChartComponent from "../../components/charts/AreaChartComponent";
 import { RefreshCcw } from "lucide-react";
 
 const AgentCharts = () => {
@@ -71,7 +73,7 @@ const AgentCharts = () => {
         </div>
       </div>
 
-      {/* Chart Card */}
+      {/* Line Card */}
       <ChartCard
         title="Profit & Conversion Trend"
         isLoading={isLoading}
@@ -104,6 +106,34 @@ const AgentCharts = () => {
           labels={["Total Converted"]}
         />
       </ChartCard>
+
+      {/* Area Chart */}
+      {/* <ChartCard
+        title="Cumulative Profit Growth"
+        isLoading={isLoading}
+        error={isError ? error?.message : null}
+      >
+        <AreaChartComponent
+          data={trendData}
+          dataKeys={["total_converted", "profit_dinar"]}
+          colors={["#3b82f6", "#10b981"]}
+          labels={["Total Converted", "Profit (Dinar)"]}
+        />
+      </ChartCard> */}
+
+
+      {/* Pie Chart for Request Status Breakdown */}
+      <ChartCard title="Requests Status Breakdown" isLoading={isLoading} error={isError ? "Failed to load" : null}>
+        <PieChartComponent
+          data={[
+            { name: "Pending", value: data?.summary?.pending || 0 },
+            { name: "Confirmed", value: data?.summary?.confirmed || 0 },
+            { name: "Cancelled", value: data?.summary?.cancelled || 0 },
+          ]}
+          colors={["#facc15", "#10b981", "#ef4444"]}
+        />
+      </ChartCard>
+
 
     </div>
   );
