@@ -6,13 +6,12 @@ import ChartCard from "../../components/charts/ChartCard";
 import LineChartComponent from "../../components/charts/LineChartComponent";
 import BarChartComponent from "../../components/charts/BarChartComponent";
 import PieChartComponent from "../../components/charts/PieChartComponent";
-import AreaChartComponent from "../../components/charts/AreaChartComponent";
 import { RefreshCcw } from "lucide-react";
 
 const AgentCharts = () => {
   const [dateRange, setDateRange] = useState("month");
 
-  // Fetch data with react-query
+  // ✅ Fetch analytics data
   const {
     data,
     isLoading,
@@ -32,6 +31,7 @@ const AgentCharts = () => {
   });
 
   const trendData = data?.trend || [];
+  const summary = data?.summary || {};
 
   const filterOptions = [
     { value: "day", label: "Last 24 Hours" },
@@ -73,7 +73,7 @@ const AgentCharts = () => {
         </div>
       </div>
 
-      {/* Line Card */}
+      {/* 📈 Line Chart: Daily/Weekly Trend */}
       <ChartCard
         title="Profit & Conversion Trend"
         isLoading={isLoading}
@@ -93,7 +93,7 @@ const AgentCharts = () => {
         )}
       </ChartCard>
 
-      {/* Bar Chart */}
+      {/* 📊 Bar Chart: Conversion Volume */}
       <ChartCard
         title="Daily Conversion Volume"
         isLoading={isLoading}
@@ -107,34 +107,21 @@ const AgentCharts = () => {
         />
       </ChartCard>
 
-      {/* Area Chart */}
-      {/* <ChartCard
-        title="Cumulative Profit Growth"
+      {/* 🥧 Pie Chart: Requests Breakdown */}
+      <ChartCard
+        title="Requests Status Breakdown"
         isLoading={isLoading}
-        error={isError ? error?.message : null}
+        error={isError ? "Failed to load" : null}
       >
-        <AreaChartComponent
-          data={trendData}
-          dataKeys={["total_converted", "profit_dinar"]}
-          colors={["#3b82f6", "#10b981"]}
-          labels={["Total Converted", "Profit (Dinar)"]}
-        />
-      </ChartCard> */}
-
-
-      {/* Pie Chart for Request Status Breakdown */}
-      <ChartCard title="Requests Status Breakdown" isLoading={isLoading} error={isError ? "Failed to load" : null}>
         <PieChartComponent
           data={[
-            { name: "Pending", value: data?.summary?.pending || 0 },
-            { name: "Confirmed", value: data?.summary?.confirmed || 0 },
-            { name: "Cancelled", value: data?.summary?.cancelled || 0 },
+            { name: "Pending", value: summary.pending || 0 },
+            { name: "Confirmed", value: summary.confirmed || 0 },
+            { name: "Cancelled", value: summary.cancelled || 0 },
           ]}
           colors={["#facc15", "#10b981", "#ef4444"]}
         />
       </ChartCard>
-
-
     </div>
   );
 };
