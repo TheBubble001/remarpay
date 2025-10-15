@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import axios from "../../api/axios";
 import ChartCard from "../../components/charts/ChartCard";
 import LineChartComponent from "../../components/charts/LineChartComponent";
+import BarChartComponent from "../../components/charts/BarChartComponent";
 import { RefreshCcw } from "lucide-react";
 
 const AgentCharts = () => {
@@ -89,6 +90,21 @@ const AgentCharts = () => {
           </div>
         )}
       </ChartCard>
+
+      {/* Bar Chart */}
+      <ChartCard
+        title="Daily Conversion Volume"
+        isLoading={isLoading}
+        error={isError ? error?.message || "Failed to load chart data" : null}
+      >
+        <BarChartComponent
+          data={trendData}
+          dataKeys={["total_converted"]}
+          colors={["#10b981"]}
+          labels={["Total Converted"]}
+        />
+      </ChartCard>
+
     </div>
   );
 };
