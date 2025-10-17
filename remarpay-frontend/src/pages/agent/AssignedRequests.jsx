@@ -55,34 +55,24 @@ export default function AssignedRequests() {
   });
 
   // Mutation: Confirm payment
+  // Mutation: Confirm payment
   const confirmMutation = useMutation({
     mutationFn: async (id) => {
+      console.log("🟦 [MutationFn] Attempting to confirm payment for ID:", id);
       return api.patch(`/payments/agent/confirm/${id}/`, { is_paid: true });
+      // ⚠️ Note: not `/agent/confirm/${id}/`
     },
-    onMutate: async (id) => {
-      await qc.cancelQueries({ queryKey: ["assignedRequests"] });
-      const snapshot = qc.getQueryData(["assignedRequests", page]);
-      if (snapshot) {
-        qc.setQueryData(["assignedRequests", page], {
-          ...snapshot,
-          results: snapshot.results.filter((r) => r.id !== id),
-          count: Math.max(0, snapshot.count - 1),
-        });
-      }
-      return { snapshot };
-    },
-    onError: (err, variables, context) => {
-      toast.error("Confirm failed. Please try again.");
-      if (context?.snapshot) qc.setQueryData(["assignedRequests", page], context.snapshot);
-    },
-    onSettled: () => {
-      qc.invalidateQueries({ queryKey: ["assignedRequests"] });
-      qc.invalidateQueries({ queryKey: ["receipt"] });
-    },
-    onSuccess: () => {
+    onSuccess: (data) => {
+      console.log("✅ [onSuccess] Payment confirmed successfully:", data);
       toast.success("Payment confirmed successfully.");
+      qc.invalidateQueries(["assignedRequests"]);
+    },
+    onError: (err) => {
+      console.error("❌ [onError] Failed to confirm payment:", err);
+      toast.error("Confirmation failed. Please try again.");
     },
   });
+
 
   // Derived data
   const results = paginated?.results ?? [];
@@ -107,12 +97,19 @@ export default function AssignedRequests() {
     });
   }, [results, searchQ, localFilter]);
 
-  // Handlers
-  const handleConfirm = (id) => {
-    const ok = window.confirm("Confirm that you have made the payment for this request?");
-    if (!ok) return; 
-    confirmMutation.mutate(id);
+  // ✅ Confirm button handler
+  const handleConfirm = async (id) => {
+    console.log("🟨 [Handler] Confirm clicked for ID:", id);
+
+    try {
+      console.log("🟦 [Handler] Triggering mutation...");
+      await confirmMutation.mutateAsync(id);
+      console.log("🟩 [Handler] Mutation completed successfully!");
+    } catch (err) {
+      console.error("❌ [Handler] Mutation threw an error:", err);
+    }
   };
+
 
   const gotoPage = (n) => {
     if (n < 1 || n > totalPages) return;
@@ -224,6 +221,8 @@ export default function AssignedRequests() {
                         </Link>
 
                         {!r.is_paid && !r.is_cancelled && (
+                          <>
+                          {console.log("Redering Confirm button for request ID:", r.id)}
                           <button
                             onClick={() => handleConfirm(r.id)}
                             className="inline-flex items-center rounded-lg px-3 py-2 text-xs font-semibold"
@@ -231,6 +230,7 @@ export default function AssignedRequests() {
                           >
                             Confirm
                           </button>
+                          </>
                         )}
                       </div>
                     </Td>
