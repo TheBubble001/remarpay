@@ -9,7 +9,8 @@ from .views import (
     CashierTransactionHistoryView,
     SharedReceiptView,
     AgentHistoryView,
-    AgentOverviewAPIView  
+    AgentOverviewAPIView,
+    AgentConfirmedListView,
 )
 
 urlpatterns = [
@@ -24,6 +25,8 @@ urlpatterns = [
     path('agent/confirm/<int:pk>/', ConfirmPaymentView.as_view(), name='confirm-payment'),
     path("agent/history/", AgentHistoryView.as_view(), name="agent-history"),
     path("agent/overview/", AgentOverviewAPIView.as_view(), name="agent-overview"),
+    path("agent/confirmed-requests/", AgentConfirmedListView.as_view(), name="agent-confirmed-list"),
+
     # Shared receipt for all roles
     path('receipt/shared/<int:pk>/', SharedReceiptView.as_view(), name='shared-receipt'),
 

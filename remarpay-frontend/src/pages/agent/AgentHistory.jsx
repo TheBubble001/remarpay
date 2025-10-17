@@ -24,7 +24,7 @@ const AgentHistory = () => {
   };
 
   // ---- Fetch agent history from DRF (paginated) ----
-  const fetchHistory = async (url = "/payments/agent/history/") => {
+  const fetchHistory = async (url = "/payments/agent/confirmed-requests/") => {
     try {
       setLoading(true);
       setError("");

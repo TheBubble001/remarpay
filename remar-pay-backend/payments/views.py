@@ -408,6 +408,25 @@ class AgentHistoryView(generics.ListAPIView):
 
         return Response(data)
 
+class AgentConfirmedListView(generics.ListAPIView):
+    """
+    Returns a simple list of all confirmed (paid) payment requests for the authenticated agent.
+    Used in Agent History table display only — not for charts.
+    """
+    serializer_class = PaymentRequestSerializer
+    permission_classes = [permissions.IsAuthenticated, IsAgent]
+
+    def get_queryset(self):
+        return (
+            PaymentRequest.objects.filter(
+                payment_agent=self.request.user,
+                is_paid=True,
+                is_cancelled=False
+            )
+            .select_related("payment_agent", "cashier")
+            .order_by("-paid_at", "-id")
+        )
+
 class AgentOverviewAPIView(APIView):
     """
     AgentOverviewAPIView provides a dashboard summary and profit analytics for agents.
