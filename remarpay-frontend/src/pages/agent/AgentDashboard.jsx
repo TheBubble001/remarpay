@@ -428,7 +428,7 @@ export default function AgentDashboard() {
                   </div>
                   <div className="text-right ml-4">
                     <div className="font-bold text-lg text-gray-900 dark:text-white whitespace-nowrap">
-                      {Number(req.deposit_amount_dinar).toLocaleString()} <span className="text-sm text-gray-500">DZD</span>
+                      {Number(req.deposit_amount_dinar).toLocaleString()} <span className="text-sm text-gray-500">LYD</span>
                     </div>
                     <div
                       className={`text-xs font-semibold px-2.5 py-1 rounded-full mt-1 ${
