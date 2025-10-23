@@ -11,6 +11,7 @@ from .views import (
     AgentHistoryView,
     AgentOverviewAPIView,
     AgentConfirmedListView,
+    CashierOverviewAPIView,
 )
 
 urlpatterns = [
@@ -18,8 +19,9 @@ urlpatterns = [
     path('cashier/create-request/', CreatePaymentRequestView.as_view(), name='create-payment-request'),
     path('cashier/receipt/<int:pk>/', GenerateReceiptView.as_view(), name='generate-receipt'),
     path('cashier/cancel/<int:pk>/', CancelPaymentRequestView.as_view(), name='cancel-payment'),
-    path('cashier/history/', CashierTransactionHistoryView.as_view(), name='cashier-history'), # name='cashier-transaction-history'
-    
+    path('cashier/history/', CashierTransactionHistoryView.as_view(), name='cashier-history'),
+    path('cashier/overview/', CashierOverviewAPIView.as_view(), name='cashier-overview'),
+
     # Agent endpoints
     path('agent/requests/', AssignedRequestsListView.as_view(), name='agent-requests'),
     path('agent/confirm/<int:pk>/', ConfirmPaymentView.as_view(), name='confirm-payment'),

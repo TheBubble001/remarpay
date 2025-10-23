@@ -7,7 +7,7 @@ from rest_framework.permissions import IsAuthenticated
 from django.shortcuts import get_object_or_404
 from decimal import Decimal
 from django.db.models.functions import TruncDate
-from django.db.models import Sum, F, Q, Value, ExpressionWrapper, DecimalField
+from django.db.models import Sum, F, Q, Value, ExpressionWrapper, DecimalField, Count
 from payments.models import PaymentRequest
 from payments.serializers import (
     PaymentRequestSerializer,
@@ -599,6 +599,81 @@ class AgentOverviewAPIView(APIView):
                 "end_date": end_date_str,
             },
             "trend": trend_data,
+        }
+
+        return Response(data)
+
+class CashierOverviewAPIView(APIView):
+    """
+    Provides a dashboard summary for cashiers.
+    Includes:
+      - Total, pending, cancelled, successful counts (overall and per-country)
+      - Market & Remar rates for each country
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        user = request.user
+
+        # Filter all payment requests created by this cashier
+        qs = PaymentRequest.objects.filter(cashier=user)
+
+        # --- Overall summary counts ---
+        total_requests = qs.count()
+        pending = qs.filter(is_paid=False, is_cancelled=False).count()
+        cancelled = qs.filter(is_cancelled=True).count()
+        successful = qs.filter(is_paid=True, is_cancelled=False).count()
+
+        # --- Per-country breakdown using conditional aggregation ---
+        per_country = (
+            qs.values("country")
+            .annotate(
+                total=Count("id"),
+                pending=Count("id", filter=Q(is_paid=False, is_cancelled=False)),
+                cancelled=Count("id", filter=Q(is_cancelled=True)),
+                successful=Count("id", filter=Q(is_paid=True, is_cancelled=False)),
+            )
+            .order_by("country")
+        )
+
+        # --- Merge rate info for each country ---
+        per_country_data = {}
+        for item in per_country:
+            country = item["country"]
+
+            # Get latest rate for that country
+            rate = ExchangeRate.objects.filter(country=country).order_by("-updated_at").first()
+            if rate:
+                market_rate = Decimal(rate.market_rate)
+                remar_rate = Decimal(rate.remar_rate)
+                spread = float(market_rate - remar_rate)
+            else:
+                market_rate = remar_rate = spread = None
+
+            # Combine transaction + rate info
+            per_country_data[country] = {
+                "summary": {
+                    "total_requests": item["total"],
+                    "pending": item["pending"],
+                    "cancelled": item["cancelled"],
+                    "successful": item["successful"],
+                },
+                "rates": {
+                    "market_rate": float(market_rate) if market_rate else None,
+                    "remar_rate": float(remar_rate) if remar_rate else None,
+                    "spread": round(spread, 2) if spread is not None else None,
+                },
+            }
+
+        # --- Final response structure ---
+        data = {
+            "summary": {
+                "total_requests": total_requests,
+                "pending": pending,
+                "cancelled": cancelled,
+                "successful": successful,
+            },
+            "per_country": per_country_data,
         }
 
         return Response(data)
