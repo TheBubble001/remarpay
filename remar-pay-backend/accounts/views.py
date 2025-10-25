@@ -37,7 +37,7 @@ class TechAdminOnlyView(APIView):
 # ✅ User Creation (Tech Admin Only)
 # --------------------------------------------
 class CreateUserView(APIView):
-    permission_classes = [IsAuthenticated, IsTechAdmin]
+    permission_classes = [IsAuthenticated, IsTechAdmin | IsManager]
 
     def post(self, request):
         serializer = UserCreateSerializer(data=request.data)

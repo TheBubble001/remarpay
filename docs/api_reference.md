@@ -42,7 +42,7 @@ Refresh access token.
 
 ### POST `/register/`
 
-Only tech-admins can register users.
+Only tech-admins/manager can register users.
 
 ### GET `/users/profile/`
 
