@@ -12,6 +12,8 @@ from .views import (
     AgentOverviewAPIView,
     AgentConfirmedListView,
     CashierOverviewAPIView,
+    ManagerOverviewAPIView,
+    ManagerActivityListAPIView,
 )
 
 urlpatterns = [
@@ -34,4 +36,8 @@ urlpatterns = [
 
     # Shared utilities
     path('search/', PaymentRequestSearchView.as_view(), name='payment_search'),
+    
+    # Manager endpoints
+    path('manager/overview/', ManagerOverviewAPIView.as_view(), name='manager-overview'),
+    path('manager/activities/', ManagerActivityListAPIView.as_view(), name='manager-activities'),
 ]

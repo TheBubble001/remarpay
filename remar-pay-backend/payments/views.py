@@ -6,13 +6,14 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from django.shortcuts import get_object_or_404
 from decimal import Decimal
-from django.db.models.functions import TruncDate
+from django.db.models.functions import TruncDate, TruncWeek, TruncMonth, Coalesce
 from django.db.models import Sum, F, Q, Value, ExpressionWrapper, DecimalField, Count
 from payments.models import PaymentRequest
 from payments.serializers import (
     PaymentRequestSerializer,
     AgentPaymentConfirmationSerializer
 )
+from rest_framework.pagination import PageNumberPagination
 from accounts.permissions import IsCashier, IsAgent
 from accounts.models import User
 from rates.models import ExchangeRate
@@ -679,4 +680,255 @@ class CashierOverviewAPIView(APIView):
         return Response(data)
 
 # Note: Managers and tech-admins can use the Search/Filter endpoint to view all requests.
-# If needed, a separate ManagerOverviewAPIView can be created with broader data access.
+# class ManagerOverviewAPIView(APIView):
+#     """
+#     Provides high-level statistics for managers:
+#     - Overall summary (pending, paid, cancelled, total)
+#     - Per-country summary
+#     - Total transaction volume (sum of deposit_amount_dinar)
+#     """
+#     permission_classes = [IsAuthenticated]
+
+#     def get(self, request):
+#         # Base queryset
+#         payments = PaymentRequest.objects.all()
+
+#         # Overall summary
+#         overall = payments.aggregate(
+#             total=Count("id"),
+#             pending=Count("id", filter=Q(is_paid=False, is_cancelled=False)),
+#             paid=Count("id", filter=Q(is_paid=True, is_cancelled=False)),
+#             cancelled=Count("id", filter=Q(is_cancelled=True)),
+#             total_amount=Coalesce(Sum("deposit_amount_dinar"), 0, output_field=DecimalField()),
+#         )
+
+#         # Per-country breakdown
+#         per_country = (
+#             payments.values("country")
+#             .annotate(
+#                 total=Count("id"),
+#                 pending=Count("id", filter=Q(is_paid=False, is_cancelled=False)),
+#                 paid=Count("id", filter=Q(is_paid=True, is_cancelled=False)),
+#                 cancelled=Count("id", filter=Q(is_cancelled=True)),
+#                 total_amount=Coalesce(Sum("deposit_amount_dinar"), 0, output_field=DecimalField()),
+#             )
+#             .order_by("country")
+#         )
+
+#         return Response({
+#             "overall": overall,
+#             "per_country": per_country,
+#         })
+
+class StandardResultsSetPagination(PageNumberPagination):
+    """
+    Default pagination for manager activity view.
+    Allows ?page=1&page_size=20
+    """
+    page_size = 20
+    page_size_query_param = "page_size"
+    max_page_size = 100
+
+class ManagerActivityListAPIView(APIView):
+    """
+    Returns paginated payment activities for all users with powerful filters:
+    - country, cashier, agent, status
+    - start_date, end_date, search
+    - group_by (daily, weekly, monthly)
+    """
+    permission_classes = [IsAuthenticated]
+    pagination_class = StandardResultsSetPagination
+
+    def get(self, request):
+        qs = PaymentRequest.objects.select_related("cashier", "payment_agent")
+
+        # Filters
+        country = request.query_params.get("country")
+        cashier = request.query_params.get("cashier")
+        agent = request.query_params.get("agent")
+        status = request.query_params.get("status")
+        start_date = request.query_params.get("start_date")
+        end_date = request.query_params.get("end_date")
+        search = request.query_params.get("search")
+        group_by = request.query_params.get("group_by")  # daily, weekly, monthly
+
+        # Apply filters
+        if country:
+            qs = qs.filter(country__iexact=country)
+        if cashier:
+            qs = qs.filter(cashier__id=cashier)
+        if agent:
+            qs = qs.filter(payment_agent__id=agent)
+        if status:
+            if status == "pending":
+                qs = qs.filter(status="pending", is_paid=False, is_cancelled=False)
+            elif status == "paid":
+                qs = qs.filter(is_paid=True, is_cancelled=False)
+            elif status == "cancelled":
+                qs = qs.filter(is_cancelled=True)
+        if start_date:
+            qs = qs.filter(created_at__date__gte=start_date)
+        if end_date:
+            qs = qs.filter(created_at__date__lte=end_date)
+        if search:
+            qs = qs.filter(
+                Q(receiver_name__icontains=search)
+                | Q(receiver_phone__icontains=search)
+                | Q(depositor_name__icontains=search)
+                | Q(depositor_phone__icontains=search)
+                | Q(country__icontains=search)
+            )
+
+        qs = qs.order_by("-created_at")
+
+        # PAGINATION
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(qs, request)
+
+        # Serialize page
+        results = [
+            {
+                "id": p.id,
+                "cashier": p.cashier.name if p.cashier else None,
+                "agent": p.payment_agent.name if p.payment_agent else None,
+                "country": p.country,
+                "amount": float(p.deposit_amount_dinar),
+                "status": (
+                    "Cancelled" if p.is_cancelled else
+                    "Paid" if p.is_paid else
+                    "Pending"
+                ),
+                "created_at": p.created_at,
+                "paid_at": p.paid_at,
+            }
+            for p in page
+        ]
+
+        # DATE GROUPING (for analytics/trends)
+        grouped_data = []
+        if group_by:
+            if group_by == "daily":
+                trunc_field = TruncDate("created_at")
+            elif group_by == "weekly":
+                trunc_field = TruncWeek("created_at")
+            elif group_by == "monthly":
+                trunc_field = TruncMonth("created_at")
+            else:
+                return Response({"error": "Invalid group_by value. Use 'daily', 'weekly', or 'monthly'."}, status=400)
+
+            grouped_data = (
+                qs.annotate(period=trunc_field)
+                .values("period")
+                .annotate(
+                    total=Count("id"),
+                    paid=Count("id", filter=Q(is_paid=True, is_cancelled=False)),
+                    cancelled=Count("id", filter=Q(is_cancelled=True)),
+                    pending=Count("id", filter=Q(status="pending")),
+                    total_amount=Coalesce(Sum("deposit_amount_dinar"), 0, output_field=DecimalField()),
+                )
+                .order_by("period")
+            )
+
+        return paginator.get_paginated_response({
+            "results": results,
+            "total_count": qs.count(),
+            "grouped": grouped_data,
+        })
+
+class ManagerOverviewAPIView(APIView):
+    """
+    Manager's global overview.
+    Provides:
+      - Overall totals (requests, paid, pending, cancelled)
+      - Per-country summary (with counts, total amounts, success rate)
+      - Trend grouping (daily, weekly, or monthly)
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        qs = PaymentRequest.objects.all()
+
+        # Optional filters
+        start_date = request.query_params.get("start_date")
+        end_date = request.query_params.get("end_date")
+        group_by = request.query_params.get("group_by")  # daily, weekly, monthly
+
+        # Date filter
+        if start_date:
+            qs = qs.filter(created_at__date__gte=start_date)
+        if end_date:
+            qs = qs.filter(created_at__date__lte=end_date)
+
+        # ---- Overall summary ----
+        total = qs.count()
+        paid = qs.filter(is_paid=True, is_cancelled=False).count()
+        pending = qs.filter(is_paid=False, is_cancelled=False).count()
+        cancelled = qs.filter(is_cancelled=True).count()
+
+        overall_summary = {
+            "total_requests": total,
+            "paid": paid,
+            "pending": pending,
+            "cancelled": cancelled,
+        }
+
+        # ---- Per-country summary ----
+        per_country = (
+            qs.values("country")
+            .annotate(
+                total=Count("id"),
+                paid=Count("id", filter=Q(is_paid=True, is_cancelled=False)),
+                pending=Count("id", filter=Q(status="pending", is_cancelled=False)),
+                cancelled=Count("id", filter=Q(is_cancelled=True)),
+                total_amount=Coalesce(Sum("deposit_amount_dinar"), 0, output_field=DecimalField()),
+            )
+            .order_by("country")
+        )
+
+        per_country_data = {}
+        for entry in per_country:
+            total_country = entry["total"] or 1  # prevent division by zero
+            success_rate = (entry["paid"] / total_country) * 100
+            per_country_data[entry["country"]] = {
+                "summary": {
+                    "total_requests": entry["total"],
+                    "paid": entry["paid"],
+                    "pending": entry["pending"],
+                    "cancelled": entry["cancelled"],
+                    "success_rate": round(success_rate, 1),
+                },
+                "total_amount": float(entry["total_amount"]),
+            }
+
+        # ---- Trend grouping ----
+        grouped_data = []
+        if group_by:
+            if group_by == "daily":
+                trunc_field = TruncDate("created_at")
+            elif group_by == "weekly":
+                trunc_field = TruncWeek("created_at")
+            elif group_by == "monthly":
+                trunc_field = TruncMonth("created_at")
+            else:
+                return Response({"error": "Invalid group_by value. Use 'daily', 'weekly', or 'monthly'."}, status=400)
+
+            grouped_data = (
+                qs.annotate(period=trunc_field)
+                .values("period")
+                .annotate(
+                    total=Count("id"),
+                    paid=Count("id", filter=Q(is_paid=True, is_cancelled=False)),
+                    pending=Count("id", filter=Q(status="pending", is_cancelled=False)),
+                    cancelled=Count("id", filter=Q(is_cancelled=True)),
+                    total_amount=Coalesce(Sum("deposit_amount_dinar"), 0, output_field=DecimalField()),
+                )
+                .order_by("period")
+            )
+
+        data = {
+            "summary": overall_summary,
+            "per_country": per_country_data,
+            "trend": grouped_data,
+        }
+
+        return Response(data)
