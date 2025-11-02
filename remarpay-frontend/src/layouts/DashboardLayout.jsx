@@ -112,6 +112,7 @@ export default function DashboardLayout() {
           className="flex items-center justify-between px-6 py-4 text-white shadow z-30"
           style={{ backgroundColor: BRAND.green }}
         >
+          {/* Left: Logo + Sidebar Toggle */}
           <div className="flex items-center gap-4">
             <button
               onClick={() => setSidebarOpen((prev) => !prev)}
@@ -123,9 +124,12 @@ export default function DashboardLayout() {
             <img src={remarLogo} alt="Logo" className="h-8" />
           </div>
 
-          <div className="flex items-center gap-4 relative" ref={dropdownRef}>
-            {/* Username */}
-            <span className="hidden sm:inline">Hello, {username}</span>
+          {/* Right: User name + Profile dropdown */}
+          <div className="flex items-center gap-3 sm:gap-4 relative" ref={dropdownRef}>
+            {/* Username beside the icon */}
+            <span className="font-medium text-sm sm:text-base tracking-wide">
+              {username}
+            </span>
 
             {/* Profile dropdown trigger */}
             <button
@@ -133,7 +137,10 @@ export default function DashboardLayout() {
               className="focus:outline-none"
               aria-label="Open profile menu"
             >
-              <FaUserCircle size={26} className="text-[#D4AF37]" />
+              <FaUserCircle
+                size={28}
+                className="text-[#D4AF37] hover:opacity-90 transition-opacity"
+              />
             </button>
 
             {/* Dropdown */}
@@ -174,6 +181,7 @@ export default function DashboardLayout() {
             )}
           </div>
         </header>
+
 
         {/* Scrollable content */}
         <main className="flex-1 overflow-y-auto p-6">
