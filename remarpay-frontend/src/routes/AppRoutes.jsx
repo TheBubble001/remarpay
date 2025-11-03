@@ -10,6 +10,7 @@ import DashboardLayout from "../layouts/DashboardLayout";
 import Dashboard from "../pages/dashboard/Dashboard";
 import Profile from "../pages/shared/Profile";
 import EditProfile from "../pages/shared/EditProfile";
+import ChangePassword from "../pages/shared/ChangePassword";
 
 // Cashier pages
 import NewRequest from "../pages/cashier/NewRequest";
@@ -37,7 +38,8 @@ export default function AppRoutes() {
 
           <Route path="/dashboard/profile" element={<Profile />} />
           <Route path="/dashboard/profile/edit" element={<EditProfile />} />
-
+          <Route path="/dashboard/change-password" element={<ChangePassword />} />
+          
           <Route path="cashier/new-request" element={<NewRequest />} />
           <Route path="/dashboard/receipt/:id" element={<Receipt />} />
           <Route path="cashier/history" element={<CashierHistory />} />
