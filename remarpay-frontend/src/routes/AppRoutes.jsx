@@ -8,6 +8,8 @@ import Login from "../pages/auth/Login";
 import ProtectedRoute from "../components/common/ProtectedRoute";
 import DashboardLayout from "../layouts/DashboardLayout";
 import Dashboard from "../pages/dashboard/Dashboard";
+import Profile from "../pages/shared/Profile";
+import EditProfile from "../pages/shared/EditProfile";
 
 // Cashier pages
 import NewRequest from "../pages/cashier/NewRequest";
@@ -32,6 +34,9 @@ export default function AppRoutes() {
       <Route element={<ProtectedRoute />}>
         <Route path="/dashboard" element={<DashboardLayout />}>
           <Route index element={<Dashboard />} />
+
+          <Route path="/dashboard/profile" element={<Profile />} />
+          <Route path="/dashboard/profile/edit" element={<EditProfile />} />
 
           <Route path="cashier/new-request" element={<NewRequest />} />
           <Route path="/dashboard/receipt/:id" element={<Receipt />} />
