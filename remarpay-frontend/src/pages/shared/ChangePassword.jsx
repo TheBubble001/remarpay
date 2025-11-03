@@ -111,7 +111,7 @@ export default function ChangePassword() {
               <input
                 type={showPassword ? "text" : "password"}
                 name="current_password"
-                autoComplete="current-password"
+                autoComplete="false"
                 autoCorrect="off"
                 autoCapitalize="off"
                 spellCheck="false"
@@ -137,7 +137,7 @@ export default function ChangePassword() {
             <input
               type="password"
               name="new_password"
-              autoComplete="new-password"
+              autoComplete="false"
               autoCorrect="off"
               autoCapitalize="off"
               spellCheck="false"
@@ -155,7 +155,7 @@ export default function ChangePassword() {
             <input
               type="password"
               name="confirm_password"
-              autoComplete="new-password"
+              autoComplete="false"
               autoCorrect="off"
               autoCapitalize="off"
               spellCheck="false"
