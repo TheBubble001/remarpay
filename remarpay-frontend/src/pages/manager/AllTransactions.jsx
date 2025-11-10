@@ -2,6 +2,7 @@
 import { useEffect, useState, useRef } from "react";
 import axios from "../../api/axios";
 import { FaFilter, FaTimes, FaSearch } from "react-icons/fa";
+import { Link } from "react-router-dom";
 
 const ManagerAllTransactions = () => {
   const [loading, setLoading] = useState(true);
@@ -323,6 +324,7 @@ const ManagerAllTransactions = () => {
                 <Th>Status</Th>
                 <Th>Created</Th>
                 <Th>Paid At</Th>
+                <Th>Receipt</Th>
               </tr>
             </thead>
 
@@ -349,6 +351,15 @@ const ManagerAllTransactions = () => {
                     </Td>
                     <Td>{formatDate(t.created_at)}</Td>
                     <Td>{t.paid_at ? formatDate(t.paid_at) : "—"}</Td>
+                    <Td>
+                      <Link
+                        to={`/dashboard/receipt/${t.id}`}
+                        className="inline-flex items-center rounded-lg px-3 py-2 text-xs font-semibold transition-opacity hover:opacity-80"
+                        style={{ backgroundColor: "#014421", color: "white" }}
+                      >
+                        View
+                      </Link>
+                    </Td>
                   </tr>
                 ))
               )}
