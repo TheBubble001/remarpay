@@ -22,6 +22,10 @@ import AssignedRequests from "../pages/agent/AssignedRequests";
 import AgentDashboard from "../pages/agent/AgentDashboard";
 import AgentHistory from "../pages/agent/AgentHistory";
 
+// Manger pages
+import ManagerAllTransactions from "../pages/manager/AllTransactions";
+// import AllTransactions from "../pages/manager/AllTransactions";
+
 // Fallback
 import NotFound from "../pages/shared/NotFound";
 
@@ -48,6 +52,10 @@ export default function AppRoutes() {
           <Route path="/dashboard/agent/pending" element={<AssignedRequests />} />
           <Route path="/dashboard/agent" element={<AgentDashboard />} />
           <Route path="/dashboard/agent/history" element={<AgentHistory />} />
+
+          <Route path="/dashboard/manager/transactions" element={<ManagerAllTransactions />} />
+          {/* <Route path="/dashboard/manager/transactions" element={<AllTransactions />} /> */}
+
         </Route>
       </Route>
 
