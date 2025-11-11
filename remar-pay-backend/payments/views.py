@@ -878,7 +878,7 @@ class ManagerOverviewAPIView(APIView):
             .annotate(
                 total=Count("id"),
                 paid=Count("id", filter=Q(is_paid=True, is_cancelled=False)),
-                pending=Count("id", filter=Q(status="pending", is_cancelled=False)),
+                pending=Count("id", filter=Q(status="pending", is_cancelled=False, is_paid=False)),
                 cancelled=Count("id", filter=Q(is_cancelled=True)),
                 total_amount=Coalesce(Sum("deposit_amount_dinar"), 0, output_field=DecimalField()),
             )
@@ -918,7 +918,7 @@ class ManagerOverviewAPIView(APIView):
                 .annotate(
                     total=Count("id"),
                     paid=Count("id", filter=Q(is_paid=True, is_cancelled=False)),
-                    pending=Count("id", filter=Q(status="pending", is_cancelled=False)),
+                    pending=Count("id", filter=Q(status="pending", is_cancelled=False, is_paid=False)),
                     cancelled=Count("id", filter=Q(is_cancelled=True)),
                     total_amount=Coalesce(Sum("deposit_amount_dinar"), 0, output_field=DecimalField()),
                 )
