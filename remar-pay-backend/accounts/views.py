@@ -11,7 +11,8 @@ from .serializers import (
     UserCreateSerializer,
     UserProfileSerializer,
     PasswordChangeSerializer,
-    AssignRoleSerializer,
+    #AssignRoleSerializer,
+    UserUpdateSerializer,
     UserListSerializer,
     ResetUserCredentialsSerializer,
     UserPreferenceSerializer
@@ -135,21 +136,34 @@ class IsManagerOrTechAdmin(BasePermission):
     def has_permission(self, request, view):
         return request.user.is_authenticated and request.user.role in ['manager', 'tech-admin']
 
-class AssignRoleView(UpdateAPIView):
+# class AssignRoleView(UpdateAPIView):
+#     queryset = User.objects.all()
+#     serializer_class = AssignRoleSerializer
+#     permission_classes = [IsManagerOrTechAdmin]
+#     http_method_names = ['patch']
+
+# Allow manager/tech-admin to update full user details
+class UpdateUserView(UpdateAPIView):
     queryset = User.objects.all()
-    serializer_class = AssignRoleSerializer
+    serializer_class = UserUpdateSerializer
     permission_classes = [IsManagerOrTechAdmin]
-    http_method_names = ['patch']
+    http_method_names = ['patch', 'put']
 
 
 # --------------------------------------------
-# ✅ Reset Credentials (Tech Admin Only)
+# Reset Credentials (Tech Admin/manager)
 # --------------------------------------------
+# class ResetUserCredentialsView(UpdateAPIView):
+#     queryset = User.objects.all()
+#     serializer_class = ResetUserCredentialsSerializer
+#     permission_classes = [IsTechAdmin]
+#     http_method_names = ['patch']
+
 class ResetUserCredentialsView(UpdateAPIView):
     queryset = User.objects.all()
     serializer_class = ResetUserCredentialsSerializer
-    permission_classes = [IsTechAdmin]
-    http_method_names = ['patch']
+    permission_classes = [IsManagerOrTechAdmin]
+    http_method_names = ['patch', 'put']
 
 
 # --------------------------------------------

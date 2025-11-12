@@ -79,27 +79,52 @@ class PasswordChangeSerializer(serializers.Serializer):
         return user
 
 # ----------------------
-# ✅ Role + Country Assignment (Manager & Tech Admin)
+# Update full user info (only Manager & Tech Admin can access)
 # ----------------------
-class AssignRoleSerializer(serializers.ModelSerializer):
-    assigned_country = serializers.CharField(required=False, allow_blank=True)
+# class AssignRoleSerializer(serializers.ModelSerializer):
+#     assigned_country = serializers.CharField(required=False, allow_blank=True)
 
+#     class Meta:
+#         model = User
+#         fields = ['role', 'assigned_country']
+
+#     def validate(self, data):
+#         role = data.get('role')
+#         country = data.get('assigned_country')
+
+#         if role == 'agent' and not country:
+#             raise serializers.ValidationError("Assigned country is required for agents.")
+#         if role != 'agent':
+#             data['assigned_country'] = None
+#         return data
+class UserUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ['role', 'assigned_country']
+        fields = [
+            'name',
+            'email',
+            'phone',
+            'role',
+            'assigned_country'
+        ]
 
-    def validate(self, data):
-        role = data.get('role')
-        country = data.get('assigned_country')
+    def validate_email(self, value):
+        # Prevent duplicate emails (except same user)
+        user = self.instance
+        if User.objects.exclude(pk=user.pk).filter(email=value).exists():
+            raise serializers.ValidationError("A user with this email already exists.")
+        return value
 
-        if role == 'agent' and not country:
-            raise serializers.ValidationError("Assigned country is required for agents.")
-        if role != 'agent':
-            data['assigned_country'] = None
-        return data
+    def update(self, instance, validated_data):
+        # Update user details
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
+        instance.save()
+        return instance
+
 
 # ----------------------
-# ✅ User List View (excluding tech-admins)
+# User List View (excluding tech-admins)
 # ----------------------
 class UserListSerializer(serializers.ModelSerializer):
     class Meta:

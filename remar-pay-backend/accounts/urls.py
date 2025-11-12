@@ -6,7 +6,8 @@ from .views import (
     SuspendUserView,
     UserProfileView,
     ChangePasswordView,
-    AssignRoleView,
+    #AssignRoleView,
+    UpdateUserView,
     UserListView,
     ResetUserCredentialsView,
     UserPreferenceView,
@@ -23,7 +24,7 @@ urlpatterns = [
     # 👤 User Management
     path('register/', CreateUserView.as_view(), name='create_user'),
     path('suspend/', SuspendUserView.as_view(), name='suspend_user'),
-    path('<int:pk>/assign-role/', AssignRoleView.as_view(), name='assign_user_role'),
+    path('<int:pk>/update/', UpdateUserView.as_view(), name='assign_user_role'),
     path('<int:pk>/reset/', ResetUserCredentialsView.as_view(), name='reset_user_credentials'),
     path('list/', UserListView.as_view(), name='user_list'),
 

@@ -55,8 +55,8 @@ export default function UsersPage() {
 
   const assignRoleMut = useMutation({
     mutationFn: async ({ id, payload }) => {
-      // PATCH /accounts/<pk>/assign-role/
-      const res = await api.patch(`/accounts/${id}/assign-role/`, payload);
+      // PATCH /accounts/<pk>/update/
+      const res = await api.patch(`/accounts/${id}/update/`, payload);
       return res.data;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["usersList"] }),
