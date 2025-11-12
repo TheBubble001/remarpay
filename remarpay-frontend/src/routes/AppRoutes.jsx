@@ -26,6 +26,7 @@ import AgentHistory from "../pages/agent/AgentHistory";
 import ManagerAllTransactions from "../pages/manager/AllTransactions";
 import ManagerRates from "../pages/manager/ManagerRates";
 import ManagerAnalytics from "../pages/manager/ManagerAnalytics";
+import UsersPage from "../pages/manager/UsersPage";
 
 // Fallback
 import NotFound from "../pages/shared/NotFound";
@@ -57,6 +58,7 @@ export default function AppRoutes() {
           <Route path="/dashboard/manager/transactions" element={<ManagerAllTransactions />} />
           <Route path="/dashboard/manager/rates" element={<ManagerRates />} />
           <Route path="/dashboard/manager/analytics" element={<ManagerAnalytics />} />
+          <Route path="/dashboard/manager/users" element={<UsersPage />} />
         </Route>
       </Route>
 
