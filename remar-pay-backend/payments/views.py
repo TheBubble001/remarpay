@@ -14,7 +14,7 @@ from payments.serializers import (
     AgentPaymentConfirmationSerializer
 )
 from rest_framework.pagination import PageNumberPagination
-from accounts.permissions import IsCashier, IsAgent
+from accounts.permissions import IsCashier, IsAgent, IsManager
 from accounts.models import User
 from rates.models import ExchangeRate
 
@@ -22,7 +22,7 @@ from rates.models import ExchangeRate
 class CreatePaymentRequestView(generics.CreateAPIView):
     queryset = PaymentRequest.objects.all()
     serializer_class = PaymentRequestSerializer
-    permission_classes = [IsAuthenticated, IsCashier]
+    permission_classes = [IsAuthenticated, IsCashier | IsManager]
 
     def get_serializer_context(self):
         return {'request': self.request}
