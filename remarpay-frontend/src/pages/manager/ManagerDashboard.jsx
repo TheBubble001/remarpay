@@ -17,10 +17,6 @@ import {
  * - Summary: reuses /payments/manager/overview/ EXACTLY like ManagerAnalytics.jsx
  * - Users: reuses /accounts/list/ (paginated results)
  * - Recent transactions: reuses /payments/manager/activities/?limit=5
- *
- * Recent transactions endpoint returns a nested shape:
- *  { count, next, previous, results: { results: [ ...transactions ], total_count, grouped: [] } }
- * so we safely extract transactions from data?.results?.results
  */
 
 /* fetch overview (same as analytics) */
@@ -32,12 +28,11 @@ const fetchOverview = async (params = {}) => {
 /* fetch users (paginated) */
 const fetchUsers = async () => {
   const { data } = await api.get("/accounts/list/");
-  return data; // data.count and data.results
+  return data;
 };
 
 /* fetch recent activities (All Transactions) */
 const fetchActivities = async (params = {}) => {
-  // build query similarly to your All Transactions page; here we enforce limit=5
   const q = { limit: 5, ...params };
   const { data } = await api.get("/payments/manager/activities/", { params: q });
   return data;
@@ -46,38 +41,42 @@ const fetchActivities = async (params = {}) => {
 export default function ManagerDashboard() {
   const navigate = useNavigate();
 
-  // Overview summary for transaction cards (same query key and fn style as Analytics)
-  const { data: overview, isLoading: overviewLoading, isError: overviewError } = useQuery({
+  // Overview summary
+  const {
+    data: overview,
+    isLoading: overviewLoading,
+    isError: overviewError,
+  } = useQuery({
     queryKey: ["managerOverview", {}],
     queryFn: () => fetchOverview(),
-    staleTime: 30_000,
+    staleTime: 30000,
     refetchOnWindowFocus: false,
   });
 
-  // Users list to compute totals
+  // Users list
   const { data: usersData, isLoading: usersLoading } = useQuery({
     queryKey: ["usersList"],
     queryFn: fetchUsers,
-    staleTime: 30_000,
+    staleTime: 30000,
     refetchOnWindowFocus: false,
   });
 
-  // Recent activities (All Transactions) — we only need top 5
+  // Recent activities
   const { data: activitiesData, isLoading: activitiesLoading } = useQuery({
     queryKey: ["managerActivities", { limit: 5 }],
     queryFn: () => fetchActivities({ limit: 5 }),
-    staleTime: 30_000,
-    refetchOnWindowFocus: false,
+    staleTime: 30000,
+    refetchOnWindowReset: false,
   });
 
-  // === Users counts (exact mapping for /accounts/list/ paginated response) ===
+  // User counts
   const users = usersData?.results ?? [];
   const totalUsers = usersData?.count ?? 0;
   const totalCashiers = users.filter((u) => u.role === "cashier").length;
   const totalAgents = users.filter((u) => u.role === "agent").length;
   const totalManagers = users.filter((u) => u.role === "manager").length;
 
-  // === Summary exactly like ManagerAnalytics.jsx (no guessing) ===
+  // Summary
   const summary = overview?.summary ?? {
     total_requests: 0,
     paid: 0,
@@ -92,7 +91,7 @@ export default function ManagerDashboard() {
   const txnAmount = overview?.total_amount ?? 0;
   const currency = overview?.currency ?? "";
 
-  // === Cards (uses your DashboardCard) ===
+  // Cards
   const cards = [
     {
       title: "Total Users",
@@ -123,33 +122,27 @@ export default function ManagerDashboard() {
       index: 3,
     },
     {
-      title: "Total Amount",
-      value: txnAmount,
+      title: "Cancelled",
+      value: txnCancelled,
       currency,
       icon: <FaDollarSign />,
-      color: "#065f46",
+      color: "#cb1a0dff",
       index: 4,
     },
   ];
 
   const loading = overviewLoading || usersLoading || activitiesLoading;
 
-  // === Recent transactions extraction (handles nested results.results) ===
+  // Extract recent transactions
   const recentTransactions = useMemo(() => {
     if (!activitiesData) return [];
-    // The API returns `data.results` which itself contains `.results` array per your sample
     const maybeNested = activitiesData.results;
     if (!maybeNested) return [];
-    if (Array.isArray(maybeNested)) {
-      // some endpoints might return results as array directly
-      return maybeNested.slice(0, 5);
-    }
-    // otherwise expect object containing .results array
+    if (Array.isArray(maybeNested)) return maybeNested.slice(0, 5);
     const inner = maybeNested.results ?? [];
     return Array.isArray(inner) ? inner.slice(0, 5) : [];
   }, [activitiesData]);
 
-  // Helper to format date string safely
   const fmtDate = (iso) => {
     try {
       return iso ? new Date(iso).toLocaleString() : "—";
@@ -164,56 +157,51 @@ export default function ManagerDashboard() {
       <div className="flex items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold">Manager Dashboard</h1>
-          <p className="text-sm text-gray-500">
-            Overview and recent activity across your assigned countries.
-          </p>
         </div>
 
-        {/* Quick Actions */}
         <div className="flex items-center gap-3">
-          <button
-            onClick={() => navigate("/dashboard/cashier/new-request")}
-            className="px-4 py-2 rounded bg-green-600 text-white hover:bg-green-700"
-          >
-            New Payment
-          </button>
           <button
             onClick={() => navigate("/dashboard/manager/users")}
             className="px-4 py-2 rounded border hover:bg-gray-50 dark:hover:bg-gray-700"
           >
             Manage Users
           </button>
-          <button
-            onClick={() => navigate("/dashboard/manager/transactions")}
-            className="px-4 py-2 rounded border hover:bg-gray-50 dark:hover:bg-gray-700"
-          >
-            View All Transactions
-          </button>
         </div>
       </div>
 
-      {/* Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        {cards.map((c) => (
-          <DashboardCard
-            key={c.title}
-            title={c.title}
-            value={loading ? "—" : c.value}
-            icon={c.icon}
-            color={c.color}
-            index={c.index}
-            currency={c.currency}
-            tooltip={c.title}
-          />
+      {/* ⭐⭐⭐ UPDATED CARD GRID ⭐⭐⭐ */}
+      <div className="grid grid-cols-2 gap-4">
+        {cards.map((c, i) => (
+          <div key={c.title} className={i === 4 ? "col-span-2" : ""}>
+            <DashboardCard
+              title={c.title}
+              value={loading ? "—" : c.value}
+              icon={c.icon}
+              color={c.color}
+              index={c.index}
+              currency={c.currency}
+              tooltip={c.title}
+            />
+          </div>
         ))}
       </div>
+      {/* END UPDATED CARDS */}
 
-      {/* Recent transactions — style A (same feel as Analytics) */}
+      {/* Recent transactions */}
       <div className="bg-white dark:bg-gray-800 rounded-xl shadow p-4">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-semibold">Recent Transactions</h2>
           <div className="text-sm text-gray-500">
-            {loading ? "Loading…" : `${recentTransactions.length} shown`}
+            {loading ? (
+              "Loading…"
+            ) : (
+              <button
+                onClick={() => navigate("/dashboard/manager/transactions")}
+                className="px-4 py-2 rounded border hover:bg-gray-50 dark:hover:bg-gray-700"
+              >
+                View All Transactions
+              </button>
+            )}
           </div>
         </div>
 
@@ -228,11 +216,21 @@ export default function ManagerDashboard() {
             <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
               <thead className="bg-gray-50 dark:bg-gray-900">
                 <tr>
-                  <th className="px-4 py-3 text-left text-xs font-semibold">Receiver / Cashier</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold">Amount</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold">Status</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold">Date</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold">Country</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold">
+                    Cashier
+                  </th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold">
+                    Amount
+                  </th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold">
+                    Status
+                  </th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold">
+                    Date
+                  </th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold">
+                    Country
+                  </th>
                 </tr>
               </thead>
 
@@ -246,23 +244,27 @@ export default function ManagerDashboard() {
                   const country = t.country ?? "—";
                   const dateStr = fmtDate(date);
 
-                  const statusClass =
-                    status.toLowerCase().includes("pend")
-                      ? "bg-yellow-100 text-yellow-700"
-                      : status.toLowerCase().includes("paid") ||
-                        status.toLowerCase().includes("succ") ||
-                        status.toLowerCase().includes("complete")
-                      ? "bg-green-100 text-green-700"
-                      : status.toLowerCase().includes("cancel")
-                      ? "bg-red-100 text-red-700"
-                      : "bg-gray-100 text-gray-700";
+                  const statusClass = status.toLowerCase().includes("pend")
+                    ? "bg-yellow-100 text-yellow-700"
+                    : status.toLowerCase().includes("paid") ||
+                      status.toLowerCase().includes("succ") ||
+                      status.toLowerCase().includes("complete")
+                    ? "bg-green-100 text-green-700"
+                    : status.toLowerCase().includes("cancel")
+                    ? "bg-red-100 text-red-700"
+                    : "bg-gray-100 text-gray-700";
 
                   return (
-                    <tr key={id} className="hover:bg-gray-50 dark:hover:bg-gray-700/30">
+                    <tr
+                      key={id}
+                      className="hover:bg-gray-50 dark:hover:bg-gray-700/30"
+                    >
                       <td className="px-4 py-3">
                         <div className="text-sm font-medium">{cashier}</div>
                       </td>
-                      <td className="px-4 py-3">{Number(amount).toLocaleString()}</td>
+                      <td className="px-4 py-3">
+                        {Number(amount).toLocaleString()}
+                      </td>
                       <td className="px-4 py-3">
                         <span className={`text-sm px-2 py-1 rounded ${statusClass}`}>
                           {status}
@@ -279,7 +281,6 @@ export default function ManagerDashboard() {
         )}
       </div>
 
-      {/* Error handling */}
       {overviewError && (
         <div className="text-center text-sm text-red-600 dark:text-red-400 mt-4">
           Failed to load overview. Try refreshing the page.
