@@ -2,7 +2,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { Link, Outlet, useNavigate } from "react-router-dom";
 import remarLogo from "/logo.jpg";
-import { FaUserCircle, FaUser, FaLock, FaSignOutAlt } from "react-icons/fa";
+import { FaUserCircle, FaUser, FaLock, FaSignOutAlt, FaEnvelope, FaPhone, FaMapMarkerAlt } from "react-icons/fa";
 
 export default function DashboardLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -209,10 +209,33 @@ export default function DashboardLayout() {
         </header>
 
         {/* Scrollable content */}
-        <main className="flex-1 overflow-y-auto p-6 bg-gray-50 dark:bg-gray-900 transition-colors">
-          <div className="max-w-6xl mx-auto">
-            <Outlet />
+        <main className="flex-1 overflow-y-auto bg-gray-50 dark:bg-gray-900 transition-colors">
+          <div className="min-h-[calc(100vh-theme(spacing.20))] p-6">
+            <div className="max-w-6xl mx-auto">
+              <Outlet />
+            </div>
           </div>
+
+          {/* Footer */}
+          <footer className="bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 mt-12">
+            <div className="max-w-6xl mx-auto px-6 py-8">
+
+              {/* Bottom Bar */}
+              <div className="flex flex-col sm:flex-row justify-between items-center gap-4">
+                <p className="text-sm text-gray-600 dark:text-gray-400">
+                  © {new Date().getFullYear()} RemarX. All rights reserved.
+                </p>
+                <div className="flex items-center gap-6">
+                  <button className="text-sm text-gray-600 dark:text-gray-400 hover:text-[#D4AF37] transition-colors">
+                    Privacy Policy
+                  </button>
+                  <button className="text-sm text-gray-600 dark:text-gray-400 hover:text-[#D4AF37] transition-colors">
+                    Terms of Service
+                  </button>
+                </div>
+              </div>
+            </div>
+          </footer>
         </main>
       </div>
     </div>
