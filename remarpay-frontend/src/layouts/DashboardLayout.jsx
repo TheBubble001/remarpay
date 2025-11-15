@@ -88,7 +88,12 @@ export default function DashboardLayout() {
             <Link
               key={item.to}
               to={item.to}
-              className="block px-4 py-2 rounded hover:bg-[#D4AF37] hover:text-black"
+              className="
+                block px-4 py-2 rounded 
+                text-white 
+                hover:bg-[#D4AF37] hover:text-black
+                transition-colors
+              "
               onClick={() => setSidebarOpen(false)}
             >
               {item.name}
@@ -116,7 +121,7 @@ export default function DashboardLayout() {
           <div className="flex items-center gap-4">
             <button
               onClick={() => setSidebarOpen((prev) => !prev)}
-              className="text-2xl"
+              className="text-2xl text-white hover:text-gray-200 transition-colors"
               aria-label="Toggle sidebar"
             >
               ☰
@@ -125,13 +130,14 @@ export default function DashboardLayout() {
           </div>
 
           {/* Right: User name + Profile dropdown */}
-          <div className="flex items-center gap-3 sm:gap-4 relative" ref={dropdownRef}>
-            {/* Username beside the icon */}
-            <span className="font-medium text-sm sm:text-base tracking-wide">
+          <div
+            className="flex items-center gap-3 sm:gap-4 relative"
+            ref={dropdownRef}
+          >
+            <span className="font-medium text-sm sm:text-base tracking-wide text-white">
               {username}
             </span>
 
-            {/* Profile dropdown trigger */}
             <button
               onClick={() => setDropdownOpen((prev) => !prev)}
               className="focus:outline-none"
@@ -143,15 +149,25 @@ export default function DashboardLayout() {
               />
             </button>
 
-            {/* Dropdown */}
             {dropdownOpen && (
-              <div className="absolute right-0 top-12 w-48 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 py-2">
+              <div className="
+                absolute right-0 top-12 w-48 
+                bg-white dark:bg-gray-800 
+                rounded-lg shadow-lg 
+                border border-gray-200 dark:border-gray-700 
+                py-2
+              ">
                 <button
                   onClick={() => {
                     setDropdownOpen(false);
                     navigate("/dashboard/profile");
                   }}
-                  className="w-full flex items-center gap-2 px-4 py-2 text-sm hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+                  className="
+                    w-full flex items-center gap-2 px-4 py-2 text-sm
+                    text-gray-700 dark:text-gray-200
+                    hover:bg-gray-100 dark:hover:bg-gray-700
+                    transition-colors
+                  "
                 >
                   <FaUser size={14} className="text-gray-500 dark:text-gray-300" />
                   View Profile
@@ -162,7 +178,12 @@ export default function DashboardLayout() {
                     setDropdownOpen(false);
                     navigate("/dashboard/change-password");
                   }}
-                  className="w-full flex items-center gap-2 px-4 py-2 text-sm hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+                  className="
+                    w-full flex items-center gap-2 px-4 py-2 text-sm
+                    text-gray-700 dark:text-gray-200
+                    hover:bg-gray-100 dark:hover:bg-gray-700
+                    transition-colors
+                  "
                 >
                   <FaLock size={14} className="text-gray-500 dark:text-gray-300" />
                   Change Password
@@ -172,7 +193,12 @@ export default function DashboardLayout() {
 
                 <button
                   onClick={handleLogout}
-                  className="w-full flex items-center gap-2 px-4 py-2 text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors"
+                  className="
+                    w-full flex items-center gap-2 px-4 py-2 text-sm 
+                    text-red-600 dark:text-red-400 
+                    hover:bg-red-50 dark:hover:bg-red-900/30 
+                    transition-colors
+                  "
                 >
                   <FaSignOutAlt size={14} />
                   Logout
@@ -182,9 +208,8 @@ export default function DashboardLayout() {
           </div>
         </header>
 
-
         {/* Scrollable content */}
-        <main className="flex-1 overflow-y-auto p-6">
+        <main className="flex-1 overflow-y-auto p-6 bg-gray-50 dark:bg-gray-900 transition-colors">
           <div className="max-w-6xl mx-auto">
             <Outlet />
           </div>
