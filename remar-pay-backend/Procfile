@@ -1,1 +1,1 @@
-web: gunicorn remarpay.wsgi
+web: gunicorn remarpay.wsgi:application --log-file -
